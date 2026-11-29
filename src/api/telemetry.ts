@@ -37,14 +37,16 @@ export async function listTelemetry(
   return data;
 }
 
-export function buildTelemetrySocketUrl(deviceId: string): string {
-  const configured = import.meta.env.VITE_API_BASE_URL;
-  const origin = configured
-    ? configured
-        .trim()
-        .replace(/^http:/, "ws:")
-        .replace(/^https:/, "wss:")
-    : `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}`;
+const DEFAULT_API_BASE_URL = "https://greenhouse-be.alieexe.my.id";
 
-  return `${origin.replace(/\/$/, "")}/devices/${deviceId}/telemetry/ws`;
+export function buildTelemetrySocketUrl(deviceId: string): string {
+  const configured =
+    import.meta.env.VITE_API_BASE_URL?.trim() || DEFAULT_API_BASE_URL;
+
+  const origin = configured
+    .replace(/^http:/i, "ws:")
+    .replace(/^https:/i, "wss:")
+    .replace(/\/+$/, "");
+
+  return `${origin}/devices/${deviceId}/telemetry/ws`;
 }
