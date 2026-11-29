@@ -175,6 +175,7 @@ export interface TelemetryMetrics {
   ambient_humidity?: number
   soil_temp_c?: number
   soil_moisture?: number
+  gas_level?: number
 }
 
 export interface TelemetryActuatorState {

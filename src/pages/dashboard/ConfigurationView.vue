@@ -66,6 +66,7 @@ const metricOptions = [
   { value: 'ambient_humidity', label: 'Ambient Humidity' },
   { value: 'soil_temp_c', label: 'Soil Temperature' },
   { value: 'soil_moisture', label: 'Soil Moisture' },
+  { value: 'gas_level', label: 'Gas Level' },
 ]
 const versionPageSizes = [10, 20, 50]
 
@@ -508,6 +509,7 @@ function metricLabel(metric: string) {
     ambient_humidity: 'Ambient Humidity (%)',
     soil_temp_c: 'Soil Temperature (°C)',
     soil_moisture: 'Soil Moisture (%)',
+    gas_level: 'Gas Level (AQI)',
   }
 
   return labels[metric] ?? metric

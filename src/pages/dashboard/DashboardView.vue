@@ -9,6 +9,7 @@ import ActuatorCard from '../../components/dashboard/ActuatorCard.vue'
 import {
   Cpu,
   Droplets,
+  Gauge,
   Sprout,
   Thermometer,
   Wind,
@@ -183,6 +184,15 @@ const sensorList: {
     color: '#8b5cf6',
     description: 'Moisture level measured in the soil',
   },
+  {
+    key: 'gas_level',
+    title: 'Gas Level',
+    label: 'Gas Level',
+    unit: 'AQI',
+    icon: Gauge,
+    color: '#ef4444',
+    description: 'Air quality index measured by the gas sensor',
+  },
 ]
 
 const selectedMetric = ref<MetricKey>('ambient_temp_c')
@@ -225,6 +235,7 @@ const currentReadings = computed<Record<MetricKey, number | null>>(() => {
     ambient_humidity: row?.metrics.ambient_humidity ?? null,
     soil_temp_c: row?.metrics.soil_temp_c ?? null,
     soil_moisture: row?.metrics.soil_moisture ?? null,
+    gas_level: row?.metrics.gas_level ?? null,
   }
 })
 
@@ -540,7 +551,7 @@ onUnmounted(clearRefetchTimers)
         </span>
       </div>
 
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <button
           v-for="sensor in sensorList"
           :key="sensor.key"
