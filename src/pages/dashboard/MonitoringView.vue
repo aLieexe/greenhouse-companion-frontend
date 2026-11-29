@@ -211,6 +211,9 @@ const activeSensor = computed(() => {
 
 const { latest } = useTelemetrySocket(deviceId)
 
+const latestReading = ref<Telemetry | null>(null)
+let latestReadingRequestId = 0
+
 const history = ref<Telemetry[]>([])
 const historyTotal = ref(0)
 const historyLoading = ref(false)
@@ -247,6 +250,21 @@ function compareRows(a: Telemetry, b: Telemetry) {
 }
 
 const sortedHistory = computed(() => [...history.value].sort(compareRows))
+
+async function loadLatestReading() {
+  const id = deviceId.value
+  const requestId = ++latestReadingRequestId
+
+  try {
+    const response = await listTelemetry(id, { page: 1, limit: 1 })
+    if (id !== deviceId.value || requestId !== latestReadingRequestId) return
+
+    latestReading.value = response.telemetry[0] ?? null
+  } catch {
+    if (id !== deviceId.value || requestId !== latestReadingRequestId) return
+    latestReading.value = null
+  }
+}
 
 // Ordering is undocumented; infer it from page 1 before choosing which pages hold the newest rows.
 async function loadHistory() {
@@ -332,6 +350,7 @@ function refreshAll() {
   tableRows.value = []
   tableTotal.value = 0
   tableError.value = ''
+  void loadLatestReading()
   void loadHistory()
   void loadTable()
 }
@@ -380,7 +399,7 @@ function changePageSize() {
 }
 
 const currentReadings = computed<Record<SensorKey, number | null>>(() => {
-  const row = latest.value ?? sortedHistory.value.at(-1)
+  const row = latest.value ?? latestReading.value
 
   return {
     ambient_temp_c: row?.metrics.ambient_temp_c ?? null,
@@ -529,6 +548,7 @@ onMounted(() => {
 })
 
 watch(deviceId, () => {
+  latestReading.value = null
   setPreset('1h', true)
 })
 
