@@ -2,6 +2,8 @@ import { createRouter, createWebHistory } from "vue-router";
 import { useAuthStore } from "../stores/auth";
 import { useDevicesStore } from "../stores/devices";
 
+const APP_NAME = "Greenhouse Companion";
+
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
 
@@ -13,6 +15,7 @@ const router = createRouter({
       component: () => import("../pages/auth/LoginView.vue"),
       meta: {
         guestOnly: true,
+        title: "Login",
       },
     },
     {
@@ -21,6 +24,7 @@ const router = createRouter({
       component: () => import("../pages/auth/RegisterView.vue"),
       meta: {
         guestOnly: true,
+        title: "Register",
       },
     },
 
@@ -120,6 +124,9 @@ const router = createRouter({
       path: "/404",
       name: "NotFound",
       component: () => import("../pages/errors/NotFoundView.vue"),
+      meta: {
+        title: "Page Not Found",
+      },
     },
 
     // Unknown routes
@@ -159,6 +166,27 @@ router.beforeEach(async (to) => {
   }
 
   return true;
+});
+
+router.afterEach((to) => {
+  const pageTitle = typeof to.meta.title === "string" ? to.meta.title : "";
+  const deviceId =
+    typeof to.params.deviceId === "string" ? to.params.deviceId : "";
+  const deviceName = deviceId
+    ? useDevicesStore().deviceById(deviceId)?.name
+    : undefined;
+
+  if (deviceName && pageTitle) {
+    document.title = `${deviceName} - ${pageTitle} | ${APP_NAME}`;
+    return;
+  }
+
+  if (deviceName) {
+    document.title = `${deviceName} | ${APP_NAME}`;
+    return;
+  }
+
+  document.title = pageTitle ? `${pageTitle} | ${APP_NAME}` : APP_NAME;
 });
 
 export default router;
