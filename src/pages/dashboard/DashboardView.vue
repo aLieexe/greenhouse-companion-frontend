@@ -204,6 +204,10 @@ const telemetry = ref<Telemetry[]>([])
 const telemetryError = ref('')
 const { status: socketStatus, latest } = useTelemetrySocket(deviceId)
 
+const liveReading = computed(() =>
+  socketStatus.value === 'live' ? latest.value : null,
+)
+
 const sortedTelemetry = computed(() =>
   [...telemetry.value].sort((a, b) => {
     const byTime =
@@ -228,7 +232,7 @@ async function loadTelemetry() {
 }
 
 const currentReadings = computed<Record<MetricKey, number | null>>(() => {
-  const row = latest.value ?? sortedTelemetry.value.at(-1)
+  const row = liveReading.value ?? sortedTelemetry.value.at(-1)
 
   return {
     ambient_temp_c: row?.metrics.ambient_temp_c ?? null,
@@ -241,7 +245,7 @@ const currentReadings = computed<Record<MetricKey, number | null>>(() => {
 
 function readingDescription(key: MetricKey) {
   if (currentReadings.value[key] === null) return 'Waiting for device data'
-  return latest.value ? 'Live sensor reading' : 'Latest recorded reading'
+  return liveReading.value ? 'Live sensor reading' : 'Latest recorded reading'
 }
 
 const connectionBadge = computed(() => {
@@ -463,6 +467,10 @@ watch(deviceId, () => {
   void loadActuatorState()
 })
 
+watch(socketStatus, (status) => {
+  if (status === 'reconnecting' || status === 'failed') void loadTelemetry()
+})
+
 onUnmounted(clearRefetchTimers)
 </script>
 
@@ -538,7 +546,7 @@ onUnmounted(clearRefetchTimers)
           </h4>
 
           <p class="text-sm text-gray-500">
-            Real-time greenhouse sensor readings
+            Latest greenhouse sensor readings
           </p>
         </div>
 

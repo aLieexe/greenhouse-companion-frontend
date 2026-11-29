@@ -209,7 +209,11 @@ const activeSensor = computed(() => {
   return sensorList.find((sensor) => sensor.key === selectedSensor.value)!
 })
 
-const { latest } = useTelemetrySocket(deviceId)
+const { status: socketStatus, latest } = useTelemetrySocket(deviceId)
+
+const liveReading = computed(() =>
+  socketStatus.value === 'live' ? latest.value : null,
+)
 
 const latestReading = ref<Telemetry | null>(null)
 let latestReadingRequestId = 0
@@ -399,7 +403,7 @@ function changePageSize() {
 }
 
 const currentReadings = computed<Record<SensorKey, number | null>>(() => {
-  const row = latest.value ?? latestReading.value
+  const row = liveReading.value ?? latestReading.value
 
   return {
     ambient_temp_c: row?.metrics.ambient_temp_c ?? null,
@@ -412,7 +416,7 @@ const currentReadings = computed<Record<SensorKey, number | null>>(() => {
 
 function readingDescription(key: SensorKey) {
   if (currentReadings.value[key] === null) return 'Waiting for device data'
-  return latest.value ? 'Live sensor reading' : 'Latest recorded reading'
+  return liveReading.value ? 'Live sensor reading' : 'Latest recorded reading'
 }
 
 function formatClock(value: string) {
@@ -552,6 +556,10 @@ watch(deviceId, () => {
   setPreset('1h', true)
 })
 
+watch(socketStatus, (status) => {
+  if (status === 'reconnecting' || status === 'failed') void loadLatestReading()
+})
+
 watch(chartPoints, () => {
   historyRequestId++
   void loadHistory()
@@ -575,7 +583,7 @@ watch(chartPoints, () => {
     <section class="mb-8">
       <div class="mb-4">
         <h4 class="text-lg font-bold text-gray-900">
-          Current Sensor Readings
+          Latest Sensor Readings
         </h4>
 
         <p class="mt-1 text-sm text-gray-500">
