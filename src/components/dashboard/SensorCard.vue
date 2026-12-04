@@ -1,16 +1,16 @@
 
 <script setup lang="ts">
-import type { Component } from 'vue'
+import type { Component } from "vue";
 
 interface Props {
-  title: string
-  value: number | null
-  unit: string
-  icon: Component
-  description: string
+    title: string;
+    value: number | null;
+    unit: string;
+    icon: Component;
+    description: string;
 }
 
-defineProps<Props>()
+defineProps<Props>();
 </script>
 
 <template>

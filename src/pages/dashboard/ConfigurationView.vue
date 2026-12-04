@@ -1,576 +1,590 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch, type Component } from 'vue'
-import { onBeforeRouteLeave, useRoute } from 'vue-router'
-import axios from 'axios'
+import axios from "axios";
 import {
-  CheckCircle2,
-  Droplets,
-  Fan,
-  RefreshCw,
-  RotateCcw,
-  Save,
-  Settings2,
-} from 'lucide-vue-next'
+    CheckCircle2,
+    Droplets,
+    Fan,
+    RefreshCw,
+    RotateCcw,
+    Save,
+    Settings2,
+} from "lucide-vue-next";
+import {
+    type Component,
+    computed,
+    nextTick,
+    onMounted,
+    onUnmounted,
+    reactive,
+    ref,
+    watch,
+} from "vue";
+import { onBeforeRouteLeave, useRoute } from "vue-router";
 
-import { getConfig, getConfigVersion, listConfigVersions, updateConfig } from '../../api/config'
-import { getApiError } from '../../api/http'
-import { useDevicesStore } from '../../stores/devices'
+import { getConfig, getConfigVersion, listConfigVersions, updateConfig } from "../../api/config";
+import { getApiError } from "../../api/http";
+import { useDevicesStore } from "../../stores/devices";
 import type {
-  ActuatorKey,
-  ConfigAuthor,
-  ConfigResponse,
-  ConfigVersionResponse,
-  ConfigVersionSummary,
-  DeviceConfig,
-  DeviceConfigActuator,
-  DeviceConfigActuators,
-  DeviceConfigBehavior,
-  UpdateConfigRequest,
-} from '../../types/api'
+    ActuatorKey,
+    ConfigAuthor,
+    ConfigResponse,
+    ConfigVersionResponse,
+    ConfigVersionSummary,
+    DeviceConfig,
+    DeviceConfigActuator,
+    DeviceConfigActuators,
+    DeviceConfigBehavior,
+    UpdateConfigRequest,
+} from "../../types/api";
 
 interface ActuatorForm {
-  enabled: boolean
-  metric: string
-  duty: number
-  turn_on_above: number
-  turn_on_below: number
-  turn_off_above: number
-  turn_off_below: number
+    enabled: boolean;
+    metric: string;
+    duty: number;
+    turn_on_above: number;
+    turn_on_below: number;
+    turn_off_above: number;
+    turn_off_below: number;
 }
 
 interface ConfigForm {
-  label: string
-  config: {
-    configuration: DeviceConfigBehavior
-    actuators: Record<ActuatorKey, ActuatorForm>
-  }
+    label: string;
+    config: {
+        configuration: DeviceConfigBehavior;
+        actuators: Record<ActuatorKey, ActuatorForm>;
+    };
 }
 
-type ThresholdField = 'turn_on_above' | 'turn_on_below' | 'turn_off_above' | 'turn_off_below'
-type ModalChoice = 'save' | 'discard' | 'cancel'
-type RouteLeaveResolver = (allowed: boolean) => void
+type ThresholdField = "turn_on_above" | "turn_on_below" | "turn_off_above" | "turn_off_below";
+type ModalChoice = "save" | "discard" | "cancel";
+type RouteLeaveResolver = (allowed: boolean) => void;
 
-const route = useRoute()
-const devicesStore = useDevicesStore()
-const deviceId = computed(() => String(route.params.deviceId ?? ''))
-const canEdit = computed(() => devicesStore.deviceById(deviceId.value)?.role !== 'viewer')
+const route = useRoute();
+const devicesStore = useDevicesStore();
+const deviceId = computed(() => String(route.params.deviceId ?? ""));
+const canEdit = computed(() => devicesStore.deviceById(deviceId.value)?.role !== "viewer");
 
-const actuatorKeys: ActuatorKey[] = ['fan-1', 'fan-2', 'pump']
+const actuatorKeys: ActuatorKey[] = ["fan-1", "fan-2", "pump"];
 const actuatorList: { key: ActuatorKey; name: string; icon: Component }[] = [
-  { key: 'fan-1', name: 'Cooling Fan 1', icon: Fan },
-  { key: 'fan-2', name: 'Cooling Fan 2', icon: Fan },
-  { key: 'pump', name: 'Water Pump', icon: Droplets },
-]
+    { key: "fan-1", name: "Cooling Fan 1", icon: Fan },
+    { key: "fan-2", name: "Cooling Fan 2", icon: Fan },
+    { key: "pump", name: "Water Pump", icon: Droplets },
+];
 const metricOptions = [
-  { value: 'ambient_temp_c', label: 'Ambient Temperature' },
-  { value: 'ambient_humidity', label: 'Ambient Humidity' },
-  { value: 'soil_temp_c', label: 'Soil Temperature' },
-  { value: 'soil_moisture', label: 'Soil Moisture' },
-  { value: 'gas_level', label: 'Gas Level' },
-]
-const versionPageSizes = [10, 20, 50]
+    { value: "ambient_temp_c", label: "Ambient Temperature" },
+    { value: "ambient_humidity", label: "Ambient Humidity" },
+    { value: "soil_temp_c", label: "Soil Temperature" },
+    { value: "soil_moisture", label: "Soil Moisture" },
+    { value: "gas_level", label: "Gas Level" },
+];
+const versionPageSizes = [10, 20, 50];
 
-const form = reactive<ConfigForm>(createForm())
-const baseline = ref<UpdateConfigRequest | null>(null)
-const currentConfig = ref<ConfigResponse | null>(null)
-const configLoading = ref(false)
-const configError = ref('')
-const saving = ref(false)
-const saveError = ref('')
-const saveSuccess = ref('')
-const hasConflict = ref(false)
+const form = reactive<ConfigForm>(createForm());
+const baseline = ref<UpdateConfigRequest | null>(null);
+const currentConfig = ref<ConfigResponse | null>(null);
+const configLoading = ref(false);
+const configError = ref("");
+const saving = ref(false);
+const saveError = ref("");
+const saveSuccess = ref("");
+const hasConflict = ref(false);
 
 const isDirty = computed(() => {
-  if (!baseline.value) return false
-  return JSON.stringify(buildPayload()) !== JSON.stringify(baseline.value)
-})
-const formUnavailable = computed(() => configLoading.value || !!configError.value)
+    if (!baseline.value) return false;
+    return JSON.stringify(buildPayload()) !== JSON.stringify(baseline.value);
+});
+const formUnavailable = computed(() => configLoading.value || !!configError.value);
 
 function numeric(value: unknown): number {
-  const parsed = Number(value)
-  return Number.isFinite(parsed) ? parsed : 0
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : 0;
 }
 
 function actuatorForm(actuator?: DeviceConfigActuator): ActuatorForm {
-  return {
-    enabled: actuator?.enabled ?? false,
-    metric: actuator?.metric ?? '',
-    duty: actuator?.duty ?? 0,
-    turn_on_above: actuator?.turn_on_above ?? 0,
-    turn_on_below: actuator?.turn_on_below ?? 0,
-    turn_off_above: actuator?.turn_off_above ?? 0,
-    turn_off_below: actuator?.turn_off_below ?? 0,
-  }
+    return {
+        enabled: actuator?.enabled ?? false,
+        metric: actuator?.metric ?? "",
+        duty: actuator?.duty ?? 0,
+        turn_on_above: actuator?.turn_on_above ?? 0,
+        turn_on_below: actuator?.turn_on_below ?? 0,
+        turn_off_above: actuator?.turn_off_above ?? 0,
+        turn_off_below: actuator?.turn_off_below ?? 0,
+    };
 }
 
-function createForm(label = '', config?: DeviceConfig): ConfigForm {
-  return {
-    label,
-    config: {
-      configuration: {
-        automation: config?.configuration.automation ?? false,
-        telemetry_interval_sec: config?.configuration.telemetry_interval_sec ?? 30,
-      },
-      actuators: {
-        'fan-1': actuatorForm(config?.actuators['fan-1']),
-        'fan-2': actuatorForm(config?.actuators['fan-2']),
-        pump: actuatorForm(config?.actuators.pump),
-      },
-    },
-  }
+function createForm(label = "", config?: DeviceConfig): ConfigForm {
+    return {
+        label,
+        config: {
+            configuration: {
+                automation: config?.configuration.automation ?? false,
+                telemetry_interval_sec: config?.configuration.telemetry_interval_sec ?? 30,
+            },
+            actuators: {
+                "fan-1": actuatorForm(config?.actuators["fan-1"]),
+                "fan-2": actuatorForm(config?.actuators["fan-2"]),
+                pump: actuatorForm(config?.actuators.pump),
+            },
+        },
+    };
 }
 
 function buildPayload(): UpdateConfigRequest {
-  const actuators: DeviceConfigActuators = {}
+    const actuators: DeviceConfigActuators = {};
 
-  for (const key of actuatorKeys) {
-    const source = form.config.actuators[key]
-    const actuator: DeviceConfigActuator = {
-      enabled: Boolean(source.enabled),
-      metric: String(source.metric ?? ''),
-      duty: numeric(source.duty),
+    for (const key of actuatorKeys) {
+        const source = form.config.actuators[key];
+        const actuator: DeviceConfigActuator = {
+            enabled: Boolean(source.enabled),
+            metric: String(source.metric ?? ""),
+            duty: numeric(source.duty),
+        };
+
+        if (source.enabled) {
+            if (key === "pump") {
+                actuator.turn_on_below = numeric(source.turn_on_below);
+                actuator.turn_off_above = numeric(source.turn_off_above);
+            } else {
+                actuator.turn_on_above = numeric(source.turn_on_above);
+                actuator.turn_off_below = numeric(source.turn_off_below);
+            }
+        }
+
+        actuators[key] = actuator;
     }
 
-    if (source.enabled) {
-      if (key === 'pump') {
-        actuator.turn_on_below = numeric(source.turn_on_below)
-        actuator.turn_off_above = numeric(source.turn_off_above)
-      } else {
-        actuator.turn_on_above = numeric(source.turn_on_above)
-        actuator.turn_off_below = numeric(source.turn_off_below)
-      }
-    }
-
-    actuators[key] = actuator
-  }
-
-  return {
-    label: String(form.label ?? '').trim(),
-    config: {
-      configuration: {
-        automation: Boolean(form.config.configuration.automation),
-        telemetry_interval_sec: numeric(form.config.configuration.telemetry_interval_sec),
-      },
-      actuators,
-    },
-  }
+    return {
+        label: String(form.label ?? "").trim(),
+        config: {
+            configuration: {
+                automation: Boolean(form.config.configuration.automation),
+                telemetry_interval_sec: numeric(form.config.configuration.telemetry_interval_sec),
+            },
+            actuators,
+        },
+    };
 }
 
 function validateForm(): string {
-  const label = String(form.label ?? '').trim()
-  if (label.length === 0 || label.length > 128) {
-    return 'Configuration Label must be between 1 and 128 characters.'
-  }
-
-  const interval = Number(form.config.configuration.telemetry_interval_sec)
-  if (!Number.isInteger(interval) || interval < 1) {
-    return 'Telemetry Interval must be a whole number greater than 0.'
-  }
-
-  for (const { key, name } of actuatorList) {
-    const actuator = form.config.actuators[key]
-    if (!actuator.enabled) continue
-
-    if (!String(actuator.metric ?? '').trim()) {
-      return `${name} metric is required when the actuator is enabled.`
+    const label = String(form.label ?? "").trim();
+    if (label.length === 0 || label.length > 128) {
+        return "Configuration Label must be between 1 and 128 characters.";
     }
 
-    const duty = Number(actuator.duty)
-    if (!Number.isInteger(duty) || duty < 0 || duty > 100) {
-      return `${name} Duty Level must be a whole number between 0 and 100.`
+    const interval = Number(form.config.configuration.telemetry_interval_sec);
+    if (!Number.isInteger(interval) || interval < 1) {
+        return "Telemetry Interval must be a whole number greater than 0.";
     }
 
-    if (key === 'pump') {
-      const on = Number(actuator.turn_on_below)
-      const off = Number(actuator.turn_off_above)
-      if (!Number.isFinite(on) || !Number.isFinite(off) || on >= off) {
-        return `${name} Turn ON below must be lower than Turn OFF above.`
-      }
-    } else {
-      const on = Number(actuator.turn_on_above)
-      const off = Number(actuator.turn_off_below)
-      if (!Number.isFinite(on) || !Number.isFinite(off) || on <= off) {
-        return `${name} Turn ON above must be greater than Turn OFF below.`
-      }
-    }
-  }
+    for (const { key, name } of actuatorList) {
+        const actuator = form.config.actuators[key];
+        if (!actuator.enabled) continue;
 
-  return ''
+        if (!String(actuator.metric ?? "").trim()) {
+            return `${name} metric is required when the actuator is enabled.`;
+        }
+
+        const duty = Number(actuator.duty);
+        if (!Number.isInteger(duty) || duty < 0 || duty > 100) {
+            return `${name} Duty Level must be a whole number between 0 and 100.`;
+        }
+
+        if (key === "pump") {
+            const on = Number(actuator.turn_on_below);
+            const off = Number(actuator.turn_off_above);
+            if (!Number.isFinite(on) || !Number.isFinite(off) || on >= off) {
+                return `${name} Turn ON below must be lower than Turn OFF above.`;
+            }
+        } else {
+            const on = Number(actuator.turn_on_above);
+            const off = Number(actuator.turn_off_below);
+            if (!Number.isFinite(on) || !Number.isFinite(off) || on <= off) {
+                return `${name} Turn ON above must be greater than Turn OFF below.`;
+            }
+        }
+    }
+
+    return "";
 }
 
-let configToken = 0
+let configToken = 0;
 
 async function loadConfig(id: string) {
-  const token = ++configToken
-  configLoading.value = true
-  configError.value = ''
-  hasConflict.value = false
+    const token = ++configToken;
+    configLoading.value = true;
+    configError.value = "";
+    hasConflict.value = false;
 
-  try {
-    const response = await getConfig(id)
-    if (id !== deviceId.value || token !== configToken) return
+    try {
+        const response = await getConfig(id);
+        if (id !== deviceId.value || token !== configToken) return;
 
-    currentConfig.value = response
-    Object.assign(form, createForm(response.version === null ? '' : response.label, response.config))
-    baseline.value = buildPayload()
-    saveError.value = ''
-    saveSuccess.value = ''
-  } catch (err) {
-    if (id !== deviceId.value || token !== configToken) return
+        currentConfig.value = response;
+        Object.assign(
+            form,
+            createForm(response.version === null ? "" : response.label, response.config)
+        );
+        baseline.value = buildPayload();
+        saveError.value = "";
+        saveSuccess.value = "";
+    } catch (err) {
+        if (id !== deviceId.value || token !== configToken) return;
 
-    currentConfig.value = null
-    configError.value = getApiError(err)
-    baseline.value = null
-    Object.assign(form, createForm())
-  } finally {
-    if (id === deviceId.value && token === configToken) configLoading.value = false
-  }
+        currentConfig.value = null;
+        configError.value = getApiError(err);
+        baseline.value = null;
+        Object.assign(form, createForm());
+    } finally {
+        if (id === deviceId.value && token === configToken) configLoading.value = false;
+    }
 }
 
 async function saveConfiguration(): Promise<boolean> {
-  if (saving.value || !baseline.value) return false
+    if (saving.value || !baseline.value) return false;
 
-  if (!canEdit.value) {
-    saveError.value = 'Saving requires admin access.'
-    return false
-  }
+    if (!canEdit.value) {
+        saveError.value = "Saving requires admin access.";
+        return false;
+    }
 
-  const error = validateForm()
-  if (error) {
-    saveError.value = error
-    hasConflict.value = false
-    return false
-  }
+    const error = validateForm();
+    if (error) {
+        saveError.value = error;
+        hasConflict.value = false;
+        return false;
+    }
 
-  saving.value = true
-  saveError.value = ''
-  saveSuccess.value = ''
-  hasConflict.value = false
+    saving.value = true;
+    saveError.value = "";
+    saveSuccess.value = "";
+    hasConflict.value = false;
 
-  const id = deviceId.value
+    const id = deviceId.value;
 
-  try {
-    const result = await updateConfig(id, buildPayload())
-    if (id !== deviceId.value) return false
+    try {
+        const result = await updateConfig(id, buildPayload());
+        if (id !== deviceId.value) return false;
 
-    Object.assign(form, createForm(result.data.label, result.data.config))
-    baseline.value = buildPayload()
-    currentConfig.value = result.data
-    saveSuccess.value = result.status === 201
-      ? `Saved as version ${result.data.version}`
-      : 'Label updated'
-    void loadVersions(id, 1)
-    return true
-  } catch (err) {
-    if (id !== deviceId.value) return false
+        Object.assign(form, createForm(result.data.label, result.data.config));
+        baseline.value = buildPayload();
+        currentConfig.value = result.data;
+        saveSuccess.value =
+            result.status === 201 ? `Saved as version ${result.data.version}` : "Label updated";
+        void loadVersions(id, 1);
+        return true;
+    } catch (err) {
+        if (id !== deviceId.value) return false;
 
-    saveError.value = getApiError(err)
-    hasConflict.value = axios.isAxiosError(err) && err.response?.status === 409
-    return false
-  } finally {
-    saving.value = false
-  }
+        saveError.value = getApiError(err);
+        hasConflict.value = axios.isAxiosError(err) && err.response?.status === 409;
+        return false;
+    } finally {
+        saving.value = false;
+    }
 }
 
 function reloadAfterConflict() {
-  hasConflict.value = false
-  saveError.value = ''
-  void loadConfig(deviceId.value)
-  void loadVersions(deviceId.value, 1)
+    hasConflict.value = false;
+    saveError.value = "";
+    void loadConfig(deviceId.value);
+    void loadVersions(deviceId.value, 1);
 }
 
 function restoreBaseline() {
-  if (!baseline.value) return
-  Object.assign(form, createForm(baseline.value.label, baseline.value.config))
-  saveError.value = ''
-  saveSuccess.value = ''
-  hasConflict.value = false
+    if (!baseline.value) return;
+    Object.assign(form, createForm(baseline.value.label, baseline.value.config));
+    saveError.value = "";
+    saveSuccess.value = "";
+    hasConflict.value = false;
 }
 
-const modalOpen = ref(false)
-const pendingResolve = ref<RouteLeaveResolver | null>(null)
+const modalOpen = ref(false);
+const pendingResolve = ref<RouteLeaveResolver | null>(null);
 
 async function resolveModal(choice: ModalChoice) {
-  const resolve = pendingResolve.value
-  if (!resolve) return
+    const resolve = pendingResolve.value;
+    if (!resolve) return;
 
-  pendingResolve.value = null
-  modalOpen.value = false
+    pendingResolve.value = null;
+    modalOpen.value = false;
 
-  if (choice === 'cancel') {
-    resolve(false)
-    return
-  }
-
-  if (choice === 'save') {
-    const saved = await saveConfiguration()
-    if (!saved) {
-      resolve(false)
-      return
+    if (choice === "cancel") {
+        resolve(false);
+        return;
     }
-  }
 
-  resolve(true)
+    if (choice === "save") {
+        const saved = await saveConfiguration();
+        if (!saved) {
+            resolve(false);
+            return;
+        }
+    }
+
+    resolve(true);
 }
 
 onBeforeRouteLeave(() => {
-  if (!isDirty.value) return true
+    if (!isDirty.value) return true;
 
-  return new Promise<boolean>((resolve) => {
-    pendingResolve.value = resolve
-    modalOpen.value = true
-  })
-})
+    return new Promise<boolean>((resolve) => {
+        pendingResolve.value = resolve;
+        modalOpen.value = true;
+    });
+});
 
 function handleBeforeUnload(event: BeforeUnloadEvent) {
-  event.preventDefault()
-  event.returnValue = ''
+    event.preventDefault();
+    event.returnValue = "";
 }
 
 watch(isDirty, (dirty) => {
-  if (dirty) window.addEventListener('beforeunload', handleBeforeUnload)
-  else window.removeEventListener('beforeunload', handleBeforeUnload)
-})
+    if (dirty) window.addEventListener("beforeunload", handleBeforeUnload);
+    else window.removeEventListener("beforeunload", handleBeforeUnload);
+});
 
-const versions = ref<ConfigVersionSummary[]>([])
-const versionTotal = ref(0)
-const versionPage = ref(1)
-const versionPageSize = ref(10)
-const versionsLoading = ref(false)
-const versionsError = ref('')
-const failedVersionPage = ref(1)
-const versionTotalPages = computed(() => Math.max(1, Math.ceil(versionTotal.value / versionPageSize.value)))
-const hasPrevVersion = computed(() => versionPage.value > 1)
-const hasNextVersion = computed(() => versionPage.value < versionTotalPages.value)
+const versions = ref<ConfigVersionSummary[]>([]);
+const versionTotal = ref(0);
+const versionPage = ref(1);
+const versionPageSize = ref(10);
+const versionsLoading = ref(false);
+const versionsError = ref("");
+const failedVersionPage = ref(1);
+const versionTotalPages = computed(() =>
+    Math.max(1, Math.ceil(versionTotal.value / versionPageSize.value))
+);
+const hasPrevVersion = computed(() => versionPage.value > 1);
+const hasNextVersion = computed(() => versionPage.value < versionTotalPages.value);
 
-let versionToken = 0
+let versionToken = 0;
 
 async function loadVersions(id: string, page: number) {
-  if (id !== deviceId.value) return
+    if (id !== deviceId.value) return;
 
-  const token = ++versionToken
-  versionsLoading.value = true
-  versionsError.value = ''
+    const token = ++versionToken;
+    versionsLoading.value = true;
+    versionsError.value = "";
 
-  try {
-    const response = await listConfigVersions(id, { page, limit: versionPageSize.value })
-    if (id !== deviceId.value || token !== versionToken) return
+    try {
+        const response = await listConfigVersions(id, { page, limit: versionPageSize.value });
+        if (id !== deviceId.value || token !== versionToken) return;
 
-    versions.value = response.versions
-    versionTotal.value = response.total_count
-    versionPage.value = response.page
-    failedVersionPage.value = page
-  } catch (err) {
-    if (id !== deviceId.value || token !== versionToken) return
+        versions.value = response.versions;
+        versionTotal.value = response.total_count;
+        versionPage.value = response.page;
+        failedVersionPage.value = page;
+    } catch (err) {
+        if (id !== deviceId.value || token !== versionToken) return;
 
-    if (page === 1) {
-      versions.value = []
-      versionTotal.value = 0
+        if (page === 1) {
+            versions.value = [];
+            versionTotal.value = 0;
+        }
+        failedVersionPage.value = page;
+        versionsError.value = getApiError(err);
+    } finally {
+        if (id === deviceId.value && token === versionToken) versionsLoading.value = false;
     }
-    failedVersionPage.value = page
-    versionsError.value = getApiError(err)
-  } finally {
-    if (id === deviceId.value && token === versionToken) versionsLoading.value = false
-  }
 }
 
 function refreshVersions() {
-  void loadVersions(deviceId.value, 1)
+    void loadVersions(deviceId.value, 1);
 }
 
 function retryVersions() {
-  void loadVersions(deviceId.value, failedVersionPage.value)
+    void loadVersions(deviceId.value, failedVersionPage.value);
 }
 
 function goToVersionPage(page: number) {
-  const id = deviceId.value
-  const target = Math.min(Math.max(page, 1), versionTotalPages.value)
-  if (!id || target === versionPage.value || versionsLoading.value) return
-  void loadVersions(id, target)
+    const id = deviceId.value;
+    const target = Math.min(Math.max(page, 1), versionTotalPages.value);
+    if (!id || target === versionPage.value || versionsLoading.value) return;
+    void loadVersions(id, target);
 }
 
 watch(versionPageSize, () => {
-  versionPage.value = 1
-  void loadVersions(deviceId.value, 1)
-})
+    versionPage.value = 1;
+    void loadVersions(deviceId.value, 1);
+});
 
-const expandedVersions = ref<number[]>([])
-const detailLoading = ref<Record<number, boolean>>({})
-const detailErrors = ref<Record<number, string>>({})
-const versionDetails = new Map<number, ConfigVersionResponse>()
-const requestedDetails = new Set<number>()
+const expandedVersions = ref<number[]>([]);
+const detailLoading = ref<Record<number, boolean>>({});
+const detailErrors = ref<Record<number, string>>({});
+const versionDetails = new Map<number, ConfigVersionResponse>();
+const requestedDetails = new Set<number>();
 
 function detailFor(version: number) {
-  return versionDetails.get(version)
+    return versionDetails.get(version);
 }
 
 async function loadVersionDetail(version: number) {
-  const idAtStart = deviceId.value
-  if (!idAtStart) return
+    const idAtStart = deviceId.value;
+    if (!idAtStart) return;
 
-  detailLoading.value[version] = true
-  detailErrors.value[version] = ''
-  requestedDetails.add(version)
+    detailLoading.value[version] = true;
+    detailErrors.value[version] = "";
+    requestedDetails.add(version);
 
-  try {
-    const data = await getConfigVersion(idAtStart, version)
-    if (idAtStart !== deviceId.value) return
-    versionDetails.set(version, data)
-  } catch (err) {
-    if (idAtStart !== deviceId.value) return
-    detailErrors.value[version] = getApiError(err)
-  } finally {
-    if (idAtStart === deviceId.value) detailLoading.value[version] = false
-  }
+    try {
+        const data = await getConfigVersion(idAtStart, version);
+        if (idAtStart !== deviceId.value) return;
+        versionDetails.set(version, data);
+    } catch (err) {
+        if (idAtStart !== deviceId.value) return;
+        detailErrors.value[version] = getApiError(err);
+    } finally {
+        if (idAtStart === deviceId.value) detailLoading.value[version] = false;
+    }
 }
 
 function toggleVersion(version: number) {
-  if (expandedVersions.value.includes(version)) {
-    expandedVersions.value = expandedVersions.value.filter((item) => item !== version)
-    return
-  }
+    if (expandedVersions.value.includes(version)) {
+        expandedVersions.value = expandedVersions.value.filter((item) => item !== version);
+        return;
+    }
 
-  expandedVersions.value = [...expandedVersions.value, version]
-  if (!versionDetails.has(version) && !requestedDetails.has(version)) void loadVersionDetail(version)
+    expandedVersions.value = [...expandedVersions.value, version];
+    if (!versionDetails.has(version) && !requestedDetails.has(version))
+        void loadVersionDetail(version);
 }
 
 function retryVersionDetail(version: number) {
-  requestedDetails.delete(version)
-  void loadVersionDetail(version)
+    requestedDetails.delete(version);
+    void loadVersionDetail(version);
 }
 
 function thresholdFields(key: ActuatorKey): { label: string; field: ThresholdField }[] {
-  if (key === 'pump') {
-    return [
-      { label: 'Turn ON below', field: 'turn_on_below' },
-      { label: 'Turn OFF above', field: 'turn_off_above' },
-    ]
-  }
+    if (key === "pump") {
+        return [
+            { label: "Turn ON below", field: "turn_on_below" },
+            { label: "Turn OFF above", field: "turn_off_above" },
+        ];
+    }
 
-  return [
-    { label: 'Turn ON above', field: 'turn_on_above' },
-    { label: 'Turn OFF below', field: 'turn_off_below' },
-  ]
+    return [
+        { label: "Turn ON above", field: "turn_on_above" },
+        { label: "Turn OFF below", field: "turn_off_below" },
+    ];
 }
 
 function detailThresholds(version: number, key: ActuatorKey) {
-  const actuator = detailFor(version)?.config.actuators[key]
-  return thresholdFields(key).map((field) => ({
-    label: field.label,
-    value: actuator?.[field.field] ?? '–',
-  }))
+    const actuator = detailFor(version)?.config.actuators[key];
+    return thresholdFields(key).map((field) => ({
+        label: field.label,
+        value: actuator?.[field.field] ?? "–",
+    }));
 }
 
 function detailAutomation(version: number) {
-  return detailFor(version)?.config.configuration.automation ? 'On' : 'Off'
+    return detailFor(version)?.config.configuration.automation ? "On" : "Off";
 }
 
 function detailTelemetry(version: number) {
-  return detailFor(version)?.config.configuration.telemetry_interval_sec ?? '–'
+    return detailFor(version)?.config.configuration.telemetry_interval_sec ?? "–";
 }
 
 function detailActuator(version: number, key: ActuatorKey) {
-  return detailFor(version)?.config.actuators[key]
+    return detailFor(version)?.config.actuators[key];
 }
 
 function detailMetric(version: number, key: ActuatorKey) {
-  const metric = detailActuator(version, key)?.metric
-  return metric ? metricLabel(metric) : '–'
+    const metric = detailActuator(version, key)?.metric;
+    return metric ? metricLabel(metric) : "–";
 }
 
 function detailDuty(version: number, key: ActuatorKey) {
-  const duty = detailActuator(version, key)?.duty
-  return duty === undefined ? '–' : `${duty}%`
+    const duty = detailActuator(version, key)?.duty;
+    return duty === undefined ? "–" : `${duty}%`;
 }
 
 // DashboardLayout owns the scroll container, so the routed page scrolls through <main>, not window.
 function scrollToForm() {
-  document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' })
+    document.querySelector("main")?.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 function applyVersionValues(version: ConfigVersionResponse) {
-  Object.assign(form, createForm(version.label, version.config))
-  saveError.value = ''
-  saveSuccess.value = ''
-  hasConflict.value = false
+    Object.assign(form, createForm(version.label, version.config));
+    saveError.value = "";
+    saveSuccess.value = "";
+    hasConflict.value = false;
 }
 
 function useVersion(summary: ConfigVersionSummary) {
-  const version = detailFor(summary.version)
-  if (!version) return
+    const version = detailFor(summary.version);
+    if (!version) return;
 
-  applyVersionValues(version)
-  void nextTick(scrollToForm)
+    applyVersionValues(version);
+    void nextTick(scrollToForm);
 }
 
 function metricLabel(metric: string) {
-  const labels: Record<string, string> = {
-    ambient_temp_c: 'Ambient Temperature (°C)',
-    ambient_humidity: 'Ambient Humidity (%)',
-    soil_temp_c: 'Soil Temperature (°C)',
-    soil_moisture: 'Soil Moisture (%)',
-    gas_level: 'Gas Level (AQI)',
-  }
+    const labels: Record<string, string> = {
+        ambient_temp_c: "Ambient Temperature (°C)",
+        ambient_humidity: "Ambient Humidity (%)",
+        soil_temp_c: "Soil Temperature (°C)",
+        soil_moisture: "Soil Moisture (%)",
+        gas_level: "Gas Level (AQI)",
+    };
 
-  return labels[metric] ?? metric
+    return labels[metric] ?? metric;
 }
 
 function authorLabel(author: ConfigAuthor | null) {
-  if (!author) return 'unknown'
-  return author.name || author.id
+    if (!author) return "unknown";
+    return author.name || author.id;
 }
 
-function syncChipClass(state: ConfigResponse['sync_state']) {
-  return state === 'in_sync' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+function syncChipClass(state: ConfigResponse["sync_state"]) {
+    return state === "in_sync" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700";
 }
 
 function formatDateTime(value: string) {
-  return new Intl.DateTimeFormat('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(value))
+    return new Intl.DateTimeFormat("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+    }).format(new Date(value));
 }
 
 watch(deviceId, (id) => {
-  configToken++
-  versionToken++
+    configToken++;
+    versionToken++;
 
-  currentConfig.value = null
-  configError.value = ''
-  saveError.value = ''
-  saveSuccess.value = ''
-  hasConflict.value = false
-  baseline.value = null
-  Object.assign(form, createForm())
+    currentConfig.value = null;
+    configError.value = "";
+    saveError.value = "";
+    saveSuccess.value = "";
+    hasConflict.value = false;
+    baseline.value = null;
+    Object.assign(form, createForm());
 
-  versions.value = []
-  versionTotal.value = 0
-  versionPage.value = 1
-  versionsLoading.value = false
-  versionsError.value = ''
-  expandedVersions.value = []
-  detailLoading.value = {}
-  detailErrors.value = {}
-  versionDetails.clear()
-  requestedDetails.clear()
+    versions.value = [];
+    versionTotal.value = 0;
+    versionPage.value = 1;
+    versionsLoading.value = false;
+    versionsError.value = "";
+    expandedVersions.value = [];
+    detailLoading.value = {};
+    detailErrors.value = {};
+    versionDetails.clear();
+    requestedDetails.clear();
 
-  void loadConfig(id)
-  void loadVersions(id, 1)
-})
+    void loadConfig(id);
+    void loadVersions(id, 1);
+});
 
 watch(isDirty, (dirty) => {
-  if (dirty) saveSuccess.value = ''
-})
+    if (dirty) saveSuccess.value = "";
+});
 
 onMounted(() => {
-  void loadConfig(deviceId.value)
-  void loadVersions(deviceId.value, 1)
-})
+    void loadConfig(deviceId.value);
+    void loadVersions(deviceId.value, 1);
+});
 
-onUnmounted(() => window.removeEventListener('beforeunload', handleBeforeUnload))
+onUnmounted(() => window.removeEventListener("beforeunload", handleBeforeUnload));
 </script>
 
 <template>

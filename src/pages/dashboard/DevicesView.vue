@@ -1,183 +1,180 @@
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
 import {
-  AlertCircle,
-  ArrowRight,
-  Plus,
-  Search,
-  Cpu,
-  Wifi,
-  WifiOff,
-  Pencil,
-  Trash2,
-  X,
-  RefreshCw,
-} from 'lucide-vue-next'
+    AlertCircle,
+    ArrowRight,
+    Cpu,
+    Pencil,
+    Plus,
+    RefreshCw,
+    Search,
+    Trash2,
+    Wifi,
+    WifiOff,
+    X,
+} from "lucide-vue-next";
+import { computed, onMounted, ref } from "vue";
+import { RouterLink, useRouter } from "vue-router";
 
 import {
-  deleteDevice as deleteDeviceRequest,
-  registerDevice as registerDeviceRequest,
-  updateDevice as updateDeviceRequest,
-} from '../../api/devices'
-import { getApiError } from '../../api/http'
-import { useDevicesStore } from '../../stores/devices'
-import type { Device, DeviceStatus } from '../../types/api'
-import { formatMacAddress } from '../../utils/format'
+    deleteDevice as deleteDeviceRequest,
+    registerDevice as registerDeviceRequest,
+    updateDevice as updateDeviceRequest,
+} from "../../api/devices";
+import { getApiError } from "../../api/http";
+import { useDevicesStore } from "../../stores/devices";
+import type { Device, DeviceStatus } from "../../types/api";
+import { formatMacAddress } from "../../utils/format";
 
-const router = useRouter()
-const store = useDevicesStore()
+const router = useRouter();
+const store = useDevicesStore();
 
-const devices = computed(() => store.devices)
+const devices = computed(() => store.devices);
 
-const searchQuery = ref('')
-const statusFilter = ref<'all' | DeviceStatus>('all')
+const searchQuery = ref("");
+const statusFilter = ref<"all" | DeviceStatus>("all");
 
-const isRegisterModalOpen = ref(false)
-const isEditModalOpen = ref(false)
-const selectedDevice = ref<Device | null>(null)
+const isRegisterModalOpen = ref(false);
+const isEditModalOpen = ref(false);
+const selectedDevice = ref<Device | null>(null);
 
-const deviceName = ref('')
-const hardwareId = ref('')
-const formError = ref('')
+const deviceName = ref("");
+const hardwareId = ref("");
+const formError = ref("");
 
 const filteredDevices = computed(() => {
-  const query = searchQuery.value.trim().toLowerCase()
+    const query = searchQuery.value.trim().toLowerCase();
 
-  return devices.value.filter((device) => {
-    const macValues = [
-      device.hardware_id.toLowerCase(),
-      formatMacAddress(device.hardware_id).toLowerCase(),
-    ]
+    return devices.value.filter((device) => {
+        const macValues = [
+            device.hardware_id.toLowerCase(),
+            formatMacAddress(device.hardware_id).toLowerCase(),
+        ];
 
-    const matchesSearch =
-      device.name.toLowerCase().includes(query) ||
-      device.id.toLowerCase().includes(query) ||
-      macValues.some((mac) => mac.includes(query))
+        const matchesSearch =
+            device.name.toLowerCase().includes(query) ||
+            device.id.toLowerCase().includes(query) ||
+            macValues.some((mac) => mac.includes(query));
 
-    const matchesStatus =
-      statusFilter.value === 'all' ||
-      device.status.toLowerCase() === statusFilter.value
+        const matchesStatus =
+            statusFilter.value === "all" || device.status.toLowerCase() === statusFilter.value;
 
-    return matchesSearch && matchesStatus
-  })
-})
+        return matchesSearch && matchesStatus;
+    });
+});
 
-const onlineCount = computed(() =>
-  devices.value.filter((device) => device.status === 'online').length,
-)
+const onlineCount = computed(
+    () => devices.value.filter((device) => device.status === "online").length
+);
 
-const offlineCount = computed(() =>
-  devices.value.filter((device) => device.status === 'offline').length,
-)
+const offlineCount = computed(
+    () => devices.value.filter((device) => device.status === "offline").length
+);
 
 onMounted(() => {
-  store.ensureLoaded()
-})
+    store.ensureLoaded();
+});
 
 function formatDate(date: string) {
-  return new Intl.DateTimeFormat('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  }).format(new Date(date))
+    return new Intl.DateTimeFormat("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+    }).format(new Date(date));
 }
 
 function statusLabel(status: DeviceStatus) {
-  const labels: Record<DeviceStatus, string> = {
-    online: 'Online',
-    offline: 'Offline',
-    unknown: 'Unknown',
-  }
+    const labels: Record<DeviceStatus, string> = {
+        online: "Online",
+        offline: "Offline",
+        unknown: "Unknown",
+    };
 
-  return labels[status]
+    return labels[status];
 }
 
 function openDevice(device: Device) {
-  router.push(`/${device.id}/dashboard`)
+    router.push(`/${device.id}/dashboard`);
 }
 
 function openRegisterModal() {
-  deviceName.value = ''
-  hardwareId.value = ''
-  formError.value = ''
-  isRegisterModalOpen.value = true
+    deviceName.value = "";
+    hardwareId.value = "";
+    formError.value = "";
+    isRegisterModalOpen.value = true;
 }
 
 function closeRegisterModal() {
-  isRegisterModalOpen.value = false
-  formError.value = ''
+    isRegisterModalOpen.value = false;
+    formError.value = "";
 }
 
 async function registerDevice() {
-  const name = deviceName.value.trim()
-  const hardware = hardwareId.value.trim()
+    const name = deviceName.value.trim();
+    const hardware = hardwareId.value.trim();
 
-  if (!name || !hardware) {
-    formError.value = 'Please fill in both device name and MAC address.'
-    return
-  }
+    if (!name || !hardware) {
+        formError.value = "Please fill in both device name and MAC address.";
+        return;
+    }
 
-  try {
-    await registerDeviceRequest({ name, hardware_id: hardware })
-    closeRegisterModal()
-    await store.refresh()
-  } catch (err) {
-    formError.value = getApiError(err)
-  }
+    try {
+        await registerDeviceRequest({ name, hardware_id: hardware });
+        closeRegisterModal();
+        await store.refresh();
+    } catch (err) {
+        formError.value = getApiError(err);
+    }
 }
 
 function openEditModal(device: Device) {
-  selectedDevice.value = device
-  deviceName.value = device.name
-  hardwareId.value = formatMacAddress(device.hardware_id)
-  formError.value = ''
-  isEditModalOpen.value = true
+    selectedDevice.value = device;
+    deviceName.value = device.name;
+    hardwareId.value = formatMacAddress(device.hardware_id);
+    formError.value = "";
+    isEditModalOpen.value = true;
 }
 
 function closeEditModal() {
-  isEditModalOpen.value = false
-  selectedDevice.value = null
-  formError.value = ''
+    isEditModalOpen.value = false;
+    selectedDevice.value = null;
+    formError.value = "";
 }
 
 async function updateDevice() {
-  if (!selectedDevice.value) return
+    if (!selectedDevice.value) return;
 
-  const name = deviceName.value.trim()
-  const hardware = hardwareId.value.trim()
+    const name = deviceName.value.trim();
+    const hardware = hardwareId.value.trim();
 
-  if (!name || !hardware) {
-    formError.value = 'Please fill in both fields.'
-    return
-  }
+    if (!name || !hardware) {
+        formError.value = "Please fill in both fields.";
+        return;
+    }
 
-  try {
-    await updateDeviceRequest(selectedDevice.value.id, {
-      name,
-      hardware_id: hardware,
-    })
-    closeEditModal()
-    await store.refresh()
-  } catch (err) {
-    formError.value = getApiError(err)
-  }
+    try {
+        await updateDeviceRequest(selectedDevice.value.id, {
+            name,
+            hardware_id: hardware,
+        });
+        closeEditModal();
+        await store.refresh();
+    } catch (err) {
+        formError.value = getApiError(err);
+    }
 }
 
 async function deleteDevice(device: Device) {
-  const confirmed = window.confirm(
-    `Are you sure you want to remove "${device.name}"?`,
-  )
+    const confirmed = window.confirm(`Are you sure you want to remove "${device.name}"?`);
 
-  if (!confirmed) return
+    if (!confirmed) return;
 
-  try {
-    await deleteDeviceRequest(device.id)
-    await store.refresh()
-  } catch (err) {
-    store.error = getApiError(err)
-  }
+    try {
+        await deleteDeviceRequest(device.id);
+        await store.refresh();
+    } catch (err) {
+        store.error = getApiError(err);
+    }
 }
 </script>
 

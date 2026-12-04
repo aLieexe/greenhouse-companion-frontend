@@ -1,477 +1,462 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch, type Component } from 'vue'
-import { useRoute } from 'vue-router'
-
-import SensorCard from '../../components/dashboard/SensorCard.vue'
-import SensorChart from '../../components/dashboard/SensorChart.vue'
-import ActuatorCard from '../../components/dashboard/ActuatorCard.vue'
-
-import {
-  Cpu,
-  Droplets,
-  Gauge,
-  Sprout,
-  Thermometer,
-  Wind,
-} from 'lucide-vue-next'
-
-import { getDevice } from '../../api/devices'
-import { getApiError } from '../../api/http'
-import { getActuatorState, sendCommand } from '../../api/commands'
-import { listTelemetry } from '../../api/telemetry'
-import { useTelemetrySocket } from '../../composables/useTelemetrySocket'
-import { useDevicesStore } from '../../stores/devices'
+import { Cpu, Droplets, Gauge, Sprout, Thermometer, Wind } from "lucide-vue-next";
+import { type Component, computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { useRoute } from "vue-router";
+import { getActuatorState, sendCommand } from "../../api/commands";
+import { getDevice } from "../../api/devices";
+import { getApiError } from "../../api/http";
+import { listTelemetry } from "../../api/telemetry";
+import ActuatorCard from "../../components/dashboard/ActuatorCard.vue";
+import SensorCard from "../../components/dashboard/SensorCard.vue";
+import SensorChart from "../../components/dashboard/SensorChart.vue";
+import { useTelemetrySocket } from "../../composables/useTelemetrySocket";
+import { useDevicesStore } from "../../stores/devices";
 import type {
-  ActuatorKey,
-  ActuatorRuntimeState,
-  DeviceDetail,
-  DeviceStatus,
-  SetActuatorCommand,
-  Telemetry,
-  TelemetryMetrics,
-} from '../../types/api'
-import { formatMacAddress } from '../../utils/format'
+    ActuatorKey,
+    ActuatorRuntimeState,
+    DeviceDetail,
+    DeviceStatus,
+    SetActuatorCommand,
+    Telemetry,
+    TelemetryMetrics,
+} from "../../types/api";
+import { formatMacAddress } from "../../utils/format";
 
-const route = useRoute()
-const devicesStore = useDevicesStore()
-const deviceId = computed(() => String(route.params.deviceId ?? ''))
+const route = useRoute();
+const devicesStore = useDevicesStore();
+const deviceId = computed(() => String(route.params.deviceId ?? ""));
 
-const detail = ref<DeviceDetail | null>(null)
-const detailError = ref('')
+const detail = ref<DeviceDetail | null>(null);
+const detailError = ref("");
 
 function formatDate(value: string) {
-  return new Intl.DateTimeFormat('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  }).format(new Date(value))
+    return new Intl.DateTimeFormat("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+    }).format(new Date(value));
 }
 
 function formatDateTime(value: string) {
-  return new Intl.DateTimeFormat('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(value))
+    return new Intl.DateTimeFormat("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+    }).format(new Date(value));
 }
 
 function statusLabel(status: DeviceStatus) {
-  const labels: Record<DeviceStatus, string> = {
-    online: 'Online',
-    offline: 'Offline',
-    unknown: 'Unknown',
-  }
+    const labels: Record<DeviceStatus, string> = {
+        online: "Online",
+        offline: "Offline",
+        unknown: "Unknown",
+    };
 
-  return labels[status]
+    return labels[status];
 }
 
 const statusClass = computed(() => {
-  const status = detail.value?.status ?? 'unknown'
+    const status = detail.value?.status ?? "unknown";
 
-  return status === 'online'
-    ? 'bg-emerald-50 text-emerald-700'
-    : status === 'offline'
-      ? 'bg-rose-50 text-rose-700'
-      : 'bg-gray-100 text-gray-600'
-})
+    return status === "online"
+        ? "bg-emerald-50 text-emerald-700"
+        : status === "offline"
+          ? "bg-rose-50 text-rose-700"
+          : "bg-gray-100 text-gray-600";
+});
 
 const statusDotClass = computed(() => {
-  const status = detail.value?.status ?? 'unknown'
+    const status = detail.value?.status ?? "unknown";
 
-  return status === 'online'
-    ? 'bg-emerald-500'
-    : status === 'offline'
-      ? 'bg-rose-500'
-      : 'bg-gray-400'
-})
+    return status === "online"
+        ? "bg-emerald-500"
+        : status === "offline"
+          ? "bg-rose-500"
+          : "bg-gray-400";
+});
 
 const detailFields = computed(() => [
-  {
-    label: 'MAC Address',
-    value: detail.value ? formatMacAddress(detail.value.hardware_id) : 'Unknown',
-    mono: true,
-  },
-  {
-    label: 'Registered',
-    value: detail.value ? formatDate(detail.value.created_at) : 'Unknown',
-    mono: false,
-  },
-  {
-    label: 'IP Address',
-    value: detail.value?.current_ip || 'Unknown',
-    mono: false,
-  },
-  {
-    label: 'Last Seen',
-    value: detail.value?.last_seen_at
-      ? formatDateTime(detail.value.last_seen_at)
-      : 'Never',
-    mono: false,
-  },
-  {
-    label: 'Boot ID',
-    value: detail.value?.boot_id || 'Unknown',
-    mono: true,
-  },
-  {
-    label: 'Role',
-    value: detail.value?.role || 'Unknown',
-    mono: false,
-  },
-])
+    {
+        label: "MAC Address",
+        value: detail.value ? formatMacAddress(detail.value.hardware_id) : "Unknown",
+        mono: true,
+    },
+    {
+        label: "Registered",
+        value: detail.value ? formatDate(detail.value.created_at) : "Unknown",
+        mono: false,
+    },
+    {
+        label: "IP Address",
+        value: detail.value?.current_ip || "Unknown",
+        mono: false,
+    },
+    {
+        label: "Last Seen",
+        value: detail.value?.last_seen_at ? formatDateTime(detail.value.last_seen_at) : "Never",
+        mono: false,
+    },
+    {
+        label: "Boot ID",
+        value: detail.value?.boot_id || "Unknown",
+        mono: true,
+    },
+    {
+        label: "Role",
+        value: detail.value?.role || "Unknown",
+        mono: false,
+    },
+]);
 
 async function loadDetail() {
-  const id = deviceId.value
+    const id = deviceId.value;
 
-  try {
-    const data = await getDevice(id)
-    if (id !== deviceId.value) return
-    detail.value = data
-    detailError.value = ''
-  } catch (err) {
-    if (id !== deviceId.value) return
-    detail.value = null
-    detailError.value = getApiError(err)
-  }
+    try {
+        const data = await getDevice(id);
+        if (id !== deviceId.value) return;
+        detail.value = data;
+        detailError.value = "";
+    } catch (err) {
+        if (id !== deviceId.value) return;
+        detail.value = null;
+        detailError.value = getApiError(err);
+    }
 }
 
-type MetricKey = keyof TelemetryMetrics
+type MetricKey = keyof TelemetryMetrics;
 
 const sensorList: {
-  key: MetricKey
-  title: string
-  label: string
-  unit: string
-  icon: Component
-  color: string
-  description: string
+    key: MetricKey;
+    title: string;
+    label: string;
+    unit: string;
+    icon: Component;
+    color: string;
+    description: string;
 }[] = [
-  {
-    key: 'ambient_temp_c',
-    title: 'Ambient Temperature',
-    label: 'Ambient Temperature',
-    unit: '°C',
-    icon: Thermometer,
-    color: '#059669',
-    description: 'Temperature of the surrounding air',
-  },
-  {
-    key: 'ambient_humidity',
-    title: 'Ambient Humidity',
-    label: 'Ambient Humidity',
-    unit: '%',
-    icon: Droplets,
-    color: '#0ea5e9',
-    description: 'Humidity level of the surrounding air',
-  },
-  {
-    key: 'soil_temp_c',
-    title: 'Soil Temperature',
-    label: 'Soil Temperature',
-    unit: '°C',
-    icon: Thermometer,
-    color: '#f59e0b',
-    description: 'Temperature measured in the soil',
-  },
-  {
-    key: 'soil_moisture',
-    title: 'Soil Moisture',
-    label: 'Soil Moisture',
-    unit: '%',
-    icon: Sprout,
-    color: '#8b5cf6',
-    description: 'Moisture level measured in the soil',
-  },
-  {
-    key: 'gas_level',
-    title: 'Gas Level',
-    label: 'Gas Level',
-    unit: 'AQI',
-    icon: Gauge,
-    color: '#ef4444',
-    description: 'Air quality index measured by the gas sensor',
-  },
-]
+    {
+        key: "ambient_temp_c",
+        title: "Ambient Temperature",
+        label: "Ambient Temperature",
+        unit: "°C",
+        icon: Thermometer,
+        color: "#059669",
+        description: "Temperature of the surrounding air",
+    },
+    {
+        key: "ambient_humidity",
+        title: "Ambient Humidity",
+        label: "Ambient Humidity",
+        unit: "%",
+        icon: Droplets,
+        color: "#0ea5e9",
+        description: "Humidity level of the surrounding air",
+    },
+    {
+        key: "soil_temp_c",
+        title: "Soil Temperature",
+        label: "Soil Temperature",
+        unit: "°C",
+        icon: Thermometer,
+        color: "#f59e0b",
+        description: "Temperature measured in the soil",
+    },
+    {
+        key: "soil_moisture",
+        title: "Soil Moisture",
+        label: "Soil Moisture",
+        unit: "%",
+        icon: Sprout,
+        color: "#8b5cf6",
+        description: "Moisture level measured in the soil",
+    },
+    {
+        key: "gas_level",
+        title: "Gas Level",
+        label: "Gas Level",
+        unit: "AQI",
+        icon: Gauge,
+        color: "#ef4444",
+        description: "Air quality index measured by the gas sensor",
+    },
+];
 
-const selectedMetric = ref<MetricKey>('ambient_temp_c')
+const selectedMetric = ref<MetricKey>("ambient_temp_c");
 const activeSensor = computed(
-  () => sensorList.find((sensor) => sensor.key === selectedMetric.value)!,
-)
+    () => sensorList.find((sensor) => sensor.key === selectedMetric.value) ?? sensorList[0]
+);
 
-const telemetry = ref<Telemetry[]>([])
-const telemetryError = ref('')
-const { status: socketStatus, latest } = useTelemetrySocket(deviceId)
+const telemetry = ref<Telemetry[]>([]);
+const telemetryError = ref("");
+const { status: socketStatus, latest } = useTelemetrySocket(deviceId);
 
-const liveReading = computed(() =>
-  socketStatus.value === 'live' ? latest.value : null,
-)
+const liveReading = computed(() => (socketStatus.value === "live" ? latest.value : null));
 
 const sortedTelemetry = computed(() =>
-  [...telemetry.value].sort((a, b) => {
-    const byTime =
-      new Date(a.received_at).getTime() - new Date(b.received_at).getTime()
-    return byTime !== 0 ? byTime : a.seq - b.seq
-  }),
-)
+    [...telemetry.value].sort((a, b) => {
+        const byTime = new Date(a.received_at).getTime() - new Date(b.received_at).getTime();
+        return byTime !== 0 ? byTime : a.seq - b.seq;
+    })
+);
 
 async function loadTelemetry() {
-  const id = deviceId.value
+    const id = deviceId.value;
 
-  try {
-    const response = await listTelemetry(id, { page: 1, limit: 20 })
-    if (id !== deviceId.value) return
-    telemetry.value = response.telemetry
-    telemetryError.value = ''
-  } catch (err) {
-    if (id !== deviceId.value) return
-    telemetry.value = []
-    telemetryError.value = getApiError(err)
-  }
+    try {
+        const response = await listTelemetry(id, { page: 1, limit: 20 });
+        if (id !== deviceId.value) return;
+        telemetry.value = response.telemetry;
+        telemetryError.value = "";
+    } catch (err) {
+        if (id !== deviceId.value) return;
+        telemetry.value = [];
+        telemetryError.value = getApiError(err);
+    }
 }
 
 const currentReadings = computed<Record<MetricKey, number | null>>(() => {
-  const row = liveReading.value ?? sortedTelemetry.value.at(-1)
+    const row = liveReading.value ?? sortedTelemetry.value.at(-1);
 
-  return {
-    ambient_temp_c: row?.metrics.ambient_temp_c ?? null,
-    ambient_humidity: row?.metrics.ambient_humidity ?? null,
-    soil_temp_c: row?.metrics.soil_temp_c ?? null,
-    soil_moisture: row?.metrics.soil_moisture ?? null,
-    gas_level: row?.metrics.gas_level ?? null,
-  }
-})
+    return {
+        ambient_temp_c: row?.metrics.ambient_temp_c ?? null,
+        ambient_humidity: row?.metrics.ambient_humidity ?? null,
+        soil_temp_c: row?.metrics.soil_temp_c ?? null,
+        soil_moisture: row?.metrics.soil_moisture ?? null,
+        gas_level: row?.metrics.gas_level ?? null,
+    };
+});
 
 function readingDescription(key: MetricKey) {
-  if (currentReadings.value[key] === null) return 'Waiting for device data'
-  return liveReading.value ? 'Live sensor reading' : 'Latest recorded reading'
+    if (currentReadings.value[key] === null) return "Waiting for device data";
+    return liveReading.value ? "Live sensor reading" : "Latest recorded reading";
 }
 
 const connectionBadge = computed(() => {
-  if (!latest.value) {
-    return {
-      label: 'Waiting for data',
-      badge: 'bg-gray-100 text-gray-600',
-      dot: 'bg-gray-400',
+    if (!latest.value) {
+        return {
+            label: "Waiting for data",
+            badge: "bg-gray-100 text-gray-600",
+            dot: "bg-gray-400",
+        };
     }
-  }
 
-  return socketStatus.value === 'live'
-    ? {
-        label: 'Live',
-        badge: 'bg-emerald-50 text-emerald-700',
-        dot: 'bg-emerald-500',
-      }
-    : {
-        label: 'Reconnecting',
-        badge: 'bg-amber-50 text-amber-700',
-        dot: 'bg-amber-500',
-      }
-})
+    return socketStatus.value === "live"
+        ? {
+              label: "Live",
+              badge: "bg-emerald-50 text-emerald-700",
+              dot: "bg-emerald-500",
+          }
+        : {
+              label: "Reconnecting",
+              badge: "bg-amber-50 text-amber-700",
+              dot: "bg-amber-500",
+          };
+});
 
 function formatClock(value: string) {
-  return new Intl.DateTimeFormat('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(value))
+    return new Intl.DateTimeFormat("en-GB", {
+        hour: "2-digit",
+        minute: "2-digit",
+    }).format(new Date(value));
 }
 
 const chartLabels = computed(() =>
-  sortedTelemetry.value.map((row) => formatClock(row.received_at)),
-)
+    sortedTelemetry.value.map((row) => formatClock(row.received_at))
+);
 
 const chartValues = computed(() =>
-  sortedTelemetry.value.map((row) => row.metrics[selectedMetric.value] ?? null),
-)
+    sortedTelemetry.value.map((row) => row.metrics[selectedMetric.value] ?? null)
+);
 
 const actuatorList: {
-  key: ActuatorKey
-  title: string
-  description: string
-  icon: Component
+    key: ActuatorKey;
+    title: string;
+    description: string;
+    icon: Component;
 }[] = [
-  {
-    key: 'pump',
-    title: 'Water Pump',
-    description: 'Control the irrigation water pump',
-    icon: Droplets,
-  },
-  {
-    key: 'fan-1',
-    title: 'Cooling Fan 1',
-    description: 'Control the greenhouse ventilation fan',
-    icon: Wind,
-  },
-  {
-    key: 'fan-2',
-    title: 'Cooling Fan 2',
-    description: 'Control the greenhouse ventilation fan',
-    icon: Wind,
-  },
-]
+    {
+        key: "pump",
+        title: "Water Pump",
+        description: "Control the irrigation water pump",
+        icon: Droplets,
+    },
+    {
+        key: "fan-1",
+        title: "Cooling Fan 1",
+        description: "Control the greenhouse ventilation fan",
+        icon: Wind,
+    },
+    {
+        key: "fan-2",
+        title: "Cooling Fan 2",
+        description: "Control the greenhouse ventilation fan",
+        icon: Wind,
+    },
+];
 
-const actuatorStates = ref<Partial<Record<ActuatorKey, ActuatorRuntimeState>>>({})
+const actuatorStates = ref<Partial<Record<ActuatorKey, ActuatorRuntimeState>>>({});
 const actuatorBusy = ref<Record<ActuatorKey, boolean>>({
-  pump: false,
-  'fan-1': false,
-  'fan-2': false,
-})
+    pump: false,
+    "fan-1": false,
+    "fan-2": false,
+});
 const actuatorErrors = ref<Record<ActuatorKey, string>>({
-  pump: '',
-  'fan-1': '',
-  'fan-2': '',
-})
-const actuatorLoadError = ref('')
+    pump: "",
+    "fan-1": "",
+    "fan-2": "",
+});
+const actuatorLoadError = ref("");
 
-const canControl = computed(
-  () => devicesStore.deviceById(deviceId.value)?.role !== 'viewer',
-)
+const canControl = computed(() => devicesStore.deviceById(deviceId.value)?.role !== "viewer");
 
-const refetchTimers = new Set<ReturnType<typeof setTimeout>>()
+const refetchTimers = new Set<ReturnType<typeof setTimeout>>();
 
 function clearRefetchTimers() {
-  refetchTimers.forEach((timer) => clearTimeout(timer))
-  refetchTimers.clear()
+    refetchTimers.forEach((timer) => {
+        clearTimeout(timer);
+    });
+    refetchTimers.clear();
 }
 
 async function loadActuatorState() {
-  const id = deviceId.value
+    const id = deviceId.value;
 
-  try {
-    const response = await getActuatorState(id)
-    if (id !== deviceId.value) return
-    actuatorStates.value = response.actuators ?? {}
-    actuatorLoadError.value = ''
-  } catch (err) {
-    if (id !== deviceId.value) return
-    actuatorLoadError.value = getApiError(err)
-  }
+    try {
+        const response = await getActuatorState(id);
+        if (id !== deviceId.value) return;
+        actuatorStates.value = response.actuators ?? {};
+        actuatorLoadError.value = "";
+    } catch (err) {
+        if (id !== deviceId.value) return;
+        actuatorLoadError.value = getApiError(err);
+    }
 }
 
 function scheduleActuatorRefetch(id: string) {
-  for (const delay of [4000, 65000]) {
-    const timer = setTimeout(() => {
-      refetchTimers.delete(timer)
-      if (id === deviceId.value) void loadActuatorState()
-    }, delay)
+    for (const delay of [4000, 65000]) {
+        const timer = setTimeout(() => {
+            refetchTimers.delete(timer);
+            if (id === deviceId.value) void loadActuatorState();
+        }, delay);
 
-    refetchTimers.add(timer)
-  }
+        refetchTimers.add(timer);
+    }
 }
 
 async function issueCommand(
-  key: ActuatorKey,
-  payload: SetActuatorCommand,
-  optimistic?: Partial<ActuatorRuntimeState>,
+    key: ActuatorKey,
+    payload: SetActuatorCommand,
+    optimistic?: Partial<ActuatorRuntimeState>
 ) {
-  const id = deviceId.value
-  const previous = actuatorStates.value[key]
+    const id = deviceId.value;
+    const previous = actuatorStates.value[key];
 
-  actuatorBusy.value[key] = true
-  actuatorErrors.value[key] = ''
+    actuatorBusy.value[key] = true;
+    actuatorErrors.value[key] = "";
 
-  if (previous && optimistic) {
-    actuatorStates.value = {
-      ...actuatorStates.value,
-      [key]: { ...previous, ...optimistic },
+    if (previous && optimistic) {
+        actuatorStates.value = {
+            ...actuatorStates.value,
+            [key]: { ...previous, ...optimistic },
+        };
     }
-  }
 
-  try {
-    await sendCommand(id, payload)
-    if (id === deviceId.value) scheduleActuatorRefetch(id)
-  } catch (err) {
-    if (id !== deviceId.value) return
+    try {
+        await sendCommand(id, payload);
+        if (id === deviceId.value) scheduleActuatorRefetch(id);
+    } catch (err) {
+        if (id !== deviceId.value) return;
 
-    if (previous) {
-      actuatorStates.value = { ...actuatorStates.value, [key]: previous }
+        if (previous) {
+            actuatorStates.value = { ...actuatorStates.value, [key]: previous };
+        }
+        actuatorErrors.value[key] = getApiError(err);
+    } finally {
+        if (id === deviceId.value) actuatorBusy.value[key] = false;
     }
-    actuatorErrors.value[key] = getApiError(err)
-  } finally {
-    if (id === deviceId.value) actuatorBusy.value[key] = false
-  }
 }
 
 function toggleActuator(key: ActuatorKey) {
-  const state = actuatorStates.value[key]
-  if (!state || actuatorBusy.value[key]) return
+    const state = actuatorStates.value[key];
+    if (!state || actuatorBusy.value[key]) return;
 
-  const on = !state.on
+    const on = !state.on;
 
-  void issueCommand(
-    key,
-    {
-      action: 'set_actuator',
-      actuator: key,
-      state: on,
-      duty: state.duty,
-      mode: 'manual',
-    },
-    { on },
-  )
+    void issueCommand(
+        key,
+        {
+            action: "set_actuator",
+            actuator: key,
+            state: on,
+            duty: state.duty,
+            mode: "manual",
+        },
+        { on }
+    );
 }
 
 function setDuty(key: ActuatorKey, duty: number) {
-  const state = actuatorStates.value[key]
-  if (!state || actuatorBusy.value[key]) return
+    const state = actuatorStates.value[key];
+    if (!state || actuatorBusy.value[key]) return;
 
-  void issueCommand(
-    key,
-    {
-      action: 'set_actuator',
-      actuator: key,
-      state: state.on,
-      duty,
-      mode: 'manual',
-    },
-    { duty },
-  )
+    void issueCommand(
+        key,
+        {
+            action: "set_actuator",
+            actuator: key,
+            state: state.on,
+            duty,
+            mode: "manual",
+        },
+        { duty }
+    );
 }
 
 function takeManual(key: ActuatorKey) {
-  const state = actuatorStates.value[key]
-  if (!state || actuatorBusy.value[key]) return
+    const state = actuatorStates.value[key];
+    if (!state || actuatorBusy.value[key]) return;
 
-  void issueCommand(key, {
-    action: 'set_actuator',
-    actuator: key,
-    state: state.on,
-    duty: state.duty,
-    mode: 'manual',
-  })
+    void issueCommand(key, {
+        action: "set_actuator",
+        actuator: key,
+        state: state.on,
+        duty: state.duty,
+        mode: "manual",
+    });
 }
 
 onMounted(() => {
-  void loadDetail()
-  void loadTelemetry()
-  void loadActuatorState()
-})
+    void loadDetail();
+    void loadTelemetry();
+    void loadActuatorState();
+});
 
 watch(deviceId, () => {
-  clearRefetchTimers()
-  detail.value = null
-  detailError.value = ''
-  telemetry.value = []
-  telemetryError.value = ''
-  actuatorStates.value = {}
-  actuatorLoadError.value = ''
+    clearRefetchTimers();
+    detail.value = null;
+    detailError.value = "";
+    telemetry.value = [];
+    telemetryError.value = "";
+    actuatorStates.value = {};
+    actuatorLoadError.value = "";
 
-  for (const key of ['pump', 'fan-1', 'fan-2'] as ActuatorKey[]) {
-    actuatorBusy.value[key] = false
-    actuatorErrors.value[key] = ''
-  }
+    for (const key of ["pump", "fan-1", "fan-2"] as ActuatorKey[]) {
+        actuatorBusy.value[key] = false;
+        actuatorErrors.value[key] = "";
+    }
 
-  void loadDetail()
-  void loadTelemetry()
-  void loadActuatorState()
-})
+    void loadDetail();
+    void loadTelemetry();
+    void loadActuatorState();
+});
 
 watch(socketStatus, (status) => {
-  if (status === 'reconnecting' || status === 'failed') void loadTelemetry()
-})
+    if (status === "reconnecting" || status === "failed") void loadTelemetry();
+});
 
-onUnmounted(clearRefetchTimers)
+onUnmounted(clearRefetchTimers);
 </script>
 
 <template>

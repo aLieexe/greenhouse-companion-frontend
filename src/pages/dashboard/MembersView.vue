@@ -1,248 +1,240 @@
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
 import {
-  AlertCircle,
-  Users,
-  UserPlus,
-  Search,
-  ShieldCheck,
-  Shield,
-  Eye,
-  MoreHorizontal,
-  Pencil,
-  Trash2,
-  X,
-  ChevronDown,
-  Check,
-  Crown,
-  RefreshCw,
-} from 'lucide-vue-next'
-
+    AlertCircle,
+    Check,
+    ChevronDown,
+    Crown,
+    Eye,
+    MoreHorizontal,
+    Pencil,
+    RefreshCw,
+    Search,
+    Shield,
+    ShieldCheck,
+    Trash2,
+    UserPlus,
+    Users,
+    X,
+} from "lucide-vue-next";
+import { computed, onMounted, reactive, ref, watch } from "vue";
+import { useRoute } from "vue-router";
+import { getApiError } from "../../api/http";
 import {
-  addMember,
-  listMembers,
-  removeMember as removeMemberRequest,
-  updateMemberRole,
-} from '../../api/members'
-import { getApiError } from '../../api/http'
-import { useDevicesStore } from '../../stores/devices'
-import type { DeviceMember, DeviceRole, MemberAssignableRole } from '../../types/api'
+    addMember,
+    listMembers,
+    removeMember as removeMemberRequest,
+    updateMemberRole,
+} from "../../api/members";
+import { useDevicesStore } from "../../stores/devices";
+import type { DeviceMember, DeviceRole, MemberAssignableRole } from "../../types/api";
 
-const route = useRoute()
-const devicesStore = useDevicesStore()
-const deviceId = computed(() => String(route.params.deviceId ?? ''))
+const route = useRoute();
+const devicesStore = useDevicesStore();
+const deviceId = computed(() => String(route.params.deviceId ?? ""));
 
-const deviceName = computed(
-  () => devicesStore.deviceById(deviceId.value)?.name ?? 'this device',
-)
-const isOwner = computed(
-  () => devicesStore.deviceById(deviceId.value)?.role === 'owner',
-)
+const deviceName = computed(() => devicesStore.deviceById(deviceId.value)?.name ?? "this device");
+const isOwner = computed(() => devicesStore.deviceById(deviceId.value)?.role === "owner");
 
-const members = ref<DeviceMember[]>([])
-const membersLoading = ref(false)
-const membersError = ref('')
-const actionError = ref('')
+const members = ref<DeviceMember[]>([]);
+const membersLoading = ref(false);
+const membersError = ref("");
+const actionError = ref("");
 
-let loadToken = 0
+let loadToken = 0;
 
-const searchQuery = ref('')
-const roleFilter = ref('all')
-const activeMenu = ref<string | null>(null)
+const searchQuery = ref("");
+const roleFilter = ref("all");
+const activeMenu = ref<string | null>(null);
 
 const filteredMembers = computed(() => {
-  const query = searchQuery.value.trim().toLowerCase()
+    const query = searchQuery.value.trim().toLowerCase();
 
-  return members.value.filter((member) => {
-    const matchesSearch =
-      !query ||
-      member.username.toLowerCase().includes(query) ||
-      member.user_id.toLowerCase().includes(query)
+    return members.value.filter((member) => {
+        const matchesSearch =
+            !query ||
+            member.username.toLowerCase().includes(query) ||
+            member.user_id.toLowerCase().includes(query);
 
-    const matchesRole =
-      roleFilter.value === 'all' || member.role === roleFilter.value
+        const matchesRole = roleFilter.value === "all" || member.role === roleFilter.value;
 
-    return matchesSearch && matchesRole
-  })
-})
+        return matchesSearch && matchesRole;
+    });
+});
 
 async function loadMembers(id: string) {
-  const token = ++loadToken
-  membersLoading.value = true
-  membersError.value = ''
+    const token = ++loadToken;
+    membersLoading.value = true;
+    membersError.value = "";
 
-  try {
-    const response = await listMembers(id)
-    if (id !== deviceId.value || token !== loadToken) return
+    try {
+        const response = await listMembers(id);
+        if (id !== deviceId.value || token !== loadToken) return;
 
-    members.value = response
-    actionError.value = ''
-  } catch (err) {
-    if (id !== deviceId.value || token !== loadToken) return
-    membersError.value = getApiError(err)
-  } finally {
-    if (id === deviceId.value && token === loadToken) membersLoading.value = false
-  }
+        members.value = response;
+        actionError.value = "";
+    } catch (err) {
+        if (id !== deviceId.value || token !== loadToken) return;
+        membersError.value = getApiError(err);
+    } finally {
+        if (id === deviceId.value && token === loadToken) membersLoading.value = false;
+    }
 }
 
 // Modal state
-const isModalOpen = ref(false)
-const modalMode = ref<'add' | 'edit'>('add')
-const editingUserId = ref<string | null>(null)
+const isModalOpen = ref(false);
+const modalMode = ref<"add" | "edit">("add");
+const editingUserId = ref<string | null>(null);
 
 const memberForm = reactive({
-  username: '',
-  role: 'viewer' as MemberAssignableRole,
-})
+    username: "",
+    role: "viewer" as MemberAssignableRole,
+});
 
-const formError = ref('')
-const successMessage = ref('')
+const formError = ref("");
+const successMessage = ref("");
 
 function openAddModal() {
-  modalMode.value = 'add'
-  editingUserId.value = null
-  memberForm.username = ''
-  memberForm.role = 'viewer'
-  formError.value = ''
-  isModalOpen.value = true
-  activeMenu.value = null
+    modalMode.value = "add";
+    editingUserId.value = null;
+    memberForm.username = "";
+    memberForm.role = "viewer";
+    formError.value = "";
+    isModalOpen.value = true;
+    activeMenu.value = null;
 }
 
 function openEditModal(member: DeviceMember) {
-  if (member.role === 'owner') return
+    if (member.role === "owner") return;
 
-  modalMode.value = 'edit'
-  editingUserId.value = member.user_id
-  memberForm.username = member.username
-  memberForm.role = member.role === 'viewer' ? 'viewer' : 'admin'
-  formError.value = ''
-  isModalOpen.value = true
-  activeMenu.value = null
+    modalMode.value = "edit";
+    editingUserId.value = member.user_id;
+    memberForm.username = member.username;
+    memberForm.role = member.role === "viewer" ? "viewer" : "admin";
+    formError.value = "";
+    isModalOpen.value = true;
+    activeMenu.value = null;
 }
 
 function closeModal() {
-  isModalOpen.value = false
-  formError.value = ''
+    isModalOpen.value = false;
+    formError.value = "";
 }
 
 async function saveMember() {
-  const username = memberForm.username.trim()
+    const username = memberForm.username.trim();
 
-  if (!username || username.length > 64) {
-    formError.value = 'Username must be between 1 and 64 characters.'
-    return
-  }
-
-  const id = deviceId.value
-  const role = memberForm.role
-  const editingId = editingUserId.value
-
-  if (modalMode.value === 'edit' && !editingId) return
-
-  try {
-    if (modalMode.value === 'add') {
-      await addMember(id, { username, role })
-    } else if (editingId) {
-      await updateMemberRole(id, editingId, { role })
+    if (!username || username.length > 64) {
+        formError.value = "Username must be between 1 and 64 characters.";
+        return;
     }
 
-    if (id !== deviceId.value) return
+    const id = deviceId.value;
+    const role = memberForm.role;
+    const editingId = editingUserId.value;
 
-    const message =
-      modalMode.value === 'add'
-        ? `${username} has been added to the device.`
-        : `${username}'s role has been updated.`
+    if (modalMode.value === "edit" && !editingId) return;
 
-    closeModal()
-    await loadMembers(id)
-    if (id !== deviceId.value) return
+    try {
+        if (modalMode.value === "add") {
+            await addMember(id, { username, role });
+        } else if (editingId) {
+            await updateMemberRole(id, editingId, { role });
+        }
 
-    showSuccess(message)
-  } catch (err) {
-    if (id !== deviceId.value) return
-    formError.value = getApiError(err)
-  }
+        if (id !== deviceId.value) return;
+
+        const message =
+            modalMode.value === "add"
+                ? `${username} has been added to the device.`
+                : `${username}'s role has been updated.`;
+
+        closeModal();
+        await loadMembers(id);
+        if (id !== deviceId.value) return;
+
+        showSuccess(message);
+    } catch (err) {
+        if (id !== deviceId.value) return;
+        formError.value = getApiError(err);
+    }
 }
 
 async function removeMember(member: DeviceMember) {
-  activeMenu.value = null
+    activeMenu.value = null;
 
-  if (member.role === 'owner') return
+    if (member.role === "owner") return;
 
-  const confirmed = window.confirm(
-    `Remove ${member.username} from ${deviceName.value}?`,
-  )
-  if (!confirmed) return
+    const confirmed = window.confirm(`Remove ${member.username} from ${deviceName.value}?`);
+    if (!confirmed) return;
 
-  const id = deviceId.value
+    const id = deviceId.value;
 
-  try {
-    await removeMemberRequest(id, member.user_id)
-    if (id !== deviceId.value) return
+    try {
+        await removeMemberRequest(id, member.user_id);
+        if (id !== deviceId.value) return;
 
-    await loadMembers(id)
-    if (id !== deviceId.value) return
+        await loadMembers(id);
+        if (id !== deviceId.value) return;
 
-    showSuccess(`${member.username} has been removed.`)
-  } catch (err) {
-    if (id !== deviceId.value) return
-    actionError.value = getApiError(err)
-  }
+        showSuccess(`${member.username} has been removed.`);
+    } catch (err) {
+        if (id !== deviceId.value) return;
+        actionError.value = getApiError(err);
+    }
 }
 
 function showSuccess(message: string) {
-  actionError.value = ''
-  successMessage.value = message
-  window.setTimeout(() => {
-    if (successMessage.value === message) {
-      successMessage.value = ''
-    }
-  }, 3000)
+    actionError.value = "";
+    successMessage.value = message;
+    window.setTimeout(() => {
+        if (successMessage.value === message) {
+            successMessage.value = "";
+        }
+    }, 3000);
 }
 
 function toggleMenu(userId: string) {
-  activeMenu.value = activeMenu.value === userId ? null : userId
+    activeMenu.value = activeMenu.value === userId ? null : userId;
 }
 
 function roleLabel(role: DeviceRole) {
-  const labels: Record<DeviceRole, string> = {
-    owner: 'Owner',
-    admin: 'Admin',
-    viewer: 'Viewer',
-  }
+    const labels: Record<DeviceRole, string> = {
+        owner: "Owner",
+        admin: "Admin",
+        viewer: "Viewer",
+    };
 
-  return labels[role]
+    return labels[role];
 }
 
 function roleDescription(role: DeviceRole) {
-  const descriptions: Record<DeviceRole, string> = {
-    owner: 'Full device ownership and member management.',
-    admin: 'Can manage device settings and operations.',
-    viewer: 'Can view device information and monitoring data.',
-  }
+    const descriptions: Record<DeviceRole, string> = {
+        owner: "Full device ownership and member management.",
+        admin: "Can manage device settings and operations.",
+        viewer: "Can view device information and monitoring data.",
+    };
 
-  return descriptions[role]
+    return descriptions[role];
 }
 
 onMounted(() => {
-  void loadMembers(deviceId.value)
-})
+    void loadMembers(deviceId.value);
+});
 
 watch(deviceId, (id) => {
-  loadToken++
-  members.value = []
-  membersLoading.value = false
-  membersError.value = ''
-  actionError.value = ''
-  searchQuery.value = ''
-  roleFilter.value = 'all'
-  activeMenu.value = null
-  closeModal()
+    loadToken++;
+    members.value = [];
+    membersLoading.value = false;
+    membersError.value = "";
+    actionError.value = "";
+    searchQuery.value = "";
+    roleFilter.value = "all";
+    activeMenu.value = null;
+    closeModal();
 
-  void loadMembers(id)
-})
+    void loadMembers(id);
+});
 </script>
 
 <template>

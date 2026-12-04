@@ -1,7 +1,7 @@
 
 <script setup lang="ts">
-import { RouterLink } from 'vue-router'
-import { ArrowRight, SearchX } from 'lucide-vue-next'
+import { ArrowRight, SearchX } from "lucide-vue-next";
+import { RouterLink } from "vue-router";
 </script>
 
 <template>

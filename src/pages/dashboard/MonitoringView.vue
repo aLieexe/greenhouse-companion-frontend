@@ -1,569 +1,569 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
-
-import SensorChart from '../../components/dashboard/SensorChart.vue'
-
 import {
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  Droplets,
-  Gauge,
-  RefreshCw,
-  Sprout,
-  Thermometer,
-} from 'lucide-vue-next'
+    ChevronLeft,
+    ChevronRight,
+    Download,
+    Droplets,
+    Gauge,
+    RefreshCw,
+    Sprout,
+    Thermometer,
+} from "lucide-vue-next";
+import { computed, onMounted, ref, watch } from "vue";
+import { useRoute } from "vue-router";
+import { getApiError } from "../../api/http";
+import { listTelemetry } from "../../api/telemetry";
+import SensorChart from "../../components/dashboard/SensorChart.vue";
+import { useTelemetrySocket } from "../../composables/useTelemetrySocket";
+import type { Telemetry } from "../../types/api";
 
-import { getApiError } from '../../api/http'
-import { listTelemetry } from '../../api/telemetry'
-import { useTelemetrySocket } from '../../composables/useTelemetrySocket'
-import type { Telemetry } from '../../types/api'
-
-const route = useRoute()
-const deviceId = computed(() => String(route.params.deviceId ?? ''))
+const route = useRoute();
+const deviceId = computed(() => String(route.params.deviceId ?? ""));
 
 // Sensor definitions
 const sensorList = [
-  {
-    key: 'ambient_temp_c',
-    title: 'Ambient Temperature',
-    label: 'Ambient Temperature',
-    unit: '°C',
-    icon: Thermometer,
-    color: '#059669',
-    description: 'Temperature of the surrounding air',
-  },
-  {
-    key: 'ambient_humidity',
-    title: 'Ambient Humidity',
-    label: 'Ambient Humidity',
-    unit: '%',
-    icon: Droplets,
-    color: '#0ea5e9',
-    description: 'Humidity level of the surrounding air',
-  },
-  {
-    key: 'soil_temp_c',
-    title: 'Soil Temperature',
-    label: 'Soil Temperature',
-    unit: '°C',
-    icon: Thermometer,
-    color: '#f59e0b',
-    description: 'Temperature measured in the soil',
-  },
-  {
-    key: 'soil_moisture',
-    title: 'Soil Moisture',
-    label: 'Soil Moisture',
-    unit: '%',
-    icon: Sprout,
-    color: '#8b5cf6',
-    description: 'Moisture level measured in the soil',
-  },
-  {
-    key: 'gas_level',
-    title: 'Gas Level',
-    label: 'Gas Level',
-    unit: 'AQI',
-    icon: Gauge,
-    color: '#ef4444',
-    description: 'Air quality index measured by the gas sensor',
-  },
-] as const
+    {
+        key: "ambient_temp_c",
+        title: "Ambient Temperature",
+        label: "Ambient Temperature",
+        unit: "°C",
+        icon: Thermometer,
+        color: "#059669",
+        description: "Temperature of the surrounding air",
+    },
+    {
+        key: "ambient_humidity",
+        title: "Ambient Humidity",
+        label: "Ambient Humidity",
+        unit: "%",
+        icon: Droplets,
+        color: "#0ea5e9",
+        description: "Humidity level of the surrounding air",
+    },
+    {
+        key: "soil_temp_c",
+        title: "Soil Temperature",
+        label: "Soil Temperature",
+        unit: "°C",
+        icon: Thermometer,
+        color: "#f59e0b",
+        description: "Temperature measured in the soil",
+    },
+    {
+        key: "soil_moisture",
+        title: "Soil Moisture",
+        label: "Soil Moisture",
+        unit: "%",
+        icon: Sprout,
+        color: "#8b5cf6",
+        description: "Moisture level measured in the soil",
+    },
+    {
+        key: "gas_level",
+        title: "Gas Level",
+        label: "Gas Level",
+        unit: "AQI",
+        icon: Gauge,
+        color: "#ef4444",
+        description: "Air quality index measured by the gas sensor",
+    },
+] as const;
 
-type SensorKey = typeof sensorList[number]['key']
-type TimeRange = '1h' | '6h' | '24h' | '7d'
+type SensorKey = (typeof sensorList)[number]["key"];
+type TimeRange = "1h" | "6h" | "24h" | "7d";
 
 interface TelemetryFilter {
-  bootId: string
-  seqFrom: string
-  seqTo: string
-  receivedFrom: string
-  receivedTo: string
+    bootId: string;
+    seqFrom: string;
+    seqTo: string;
+    receivedFrom: string;
+    receivedTo: string;
 }
 
 interface TelemetryFilterParams {
-  boot_id?: string
-  seq_from?: number
-  seq_to?: number
-  received_from?: string
-  received_to?: string
+    boot_id?: string;
+    seq_from?: number;
+    seq_to?: number;
+    received_from?: string;
+    received_to?: string;
 }
 
-const selectedSensor = ref<SensorKey>('ambient_temp_c')
-const activePreset = ref<TimeRange | null>('1h')
-const chartPoints = ref(100)
+const selectedSensor = ref<SensorKey>("ambient_temp_c");
+const activePreset = ref<TimeRange | null>("1h");
+const chartPoints = ref(100);
 
 const timeRanges: { label: string; value: TimeRange }[] = [
-  { label: '1 Hour', value: '1h' },
-  { label: '6 Hours', value: '6h' },
-  { label: '24 Hours', value: '24h' },
-  { label: '7 Days', value: '7d' },
-]
+    { label: "1 Hour", value: "1h" },
+    { label: "6 Hours", value: "6h" },
+    { label: "24 Hours", value: "24h" },
+    { label: "7 Days", value: "7d" },
+];
 
 const RANGE_MS: Record<TimeRange, number> = {
-  '1h': 60 * 60 * 1000,
-  '6h': 6 * 60 * 60 * 1000,
-  '24h': 24 * 60 * 60 * 1000,
-  '7d': 7 * 24 * 60 * 60 * 1000,
-}
-const LIMIT = 100
-const CHART_POINT_COUNTS = [20, 50, 100]
-const PAGE_SIZES = [10, 20, 50, 100]
+    "1h": 60 * 60 * 1000,
+    "6h": 6 * 60 * 60 * 1000,
+    "24h": 24 * 60 * 60 * 1000,
+    "7d": 7 * 24 * 60 * 60 * 1000,
+};
+const LIMIT = 100;
+const CHART_POINT_COUNTS = [20, 50, 100];
+const PAGE_SIZES = [10, 20, 50, 100];
 const CSV_HEADERS = [
-  'received_at',
-  'boot_id',
-  'seq',
-  'ambient_temp_c',
-  'ambient_humidity',
-  'soil_temp_c',
-  'soil_moisture',
-  'gas_level',
-]
+    "received_at",
+    "boot_id",
+    "seq",
+    "ambient_temp_c",
+    "ambient_humidity",
+    "soil_temp_c",
+    "soil_moisture",
+    "gas_level",
+];
 
 const filterInputClass =
-  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100'
+    "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100";
 
 function emptyFilter(): TelemetryFilter {
-  return { bootId: '', seqFrom: '', seqTo: '', receivedFrom: '', receivedTo: '' }
+    return { bootId: "", seqFrom: "", seqTo: "", receivedFrom: "", receivedTo: "" };
 }
 
-const filter = ref<TelemetryFilter>(emptyFilter())
-const filterError = ref('')
+const filter = ref<TelemetryFilter>(emptyFilter());
+const filterError = ref("");
 
 function toLocalInput(date: Date) {
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+    const pad = (value: number) => String(value).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function parseSeq(value: string) {
-  if (!value.trim()) return null
-  const parsed = Number(value)
-  return Number.isInteger(parsed) && parsed >= 0 ? parsed : null
+    if (!value.trim()) return null;
+    const parsed = Number(value);
+    return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
 }
 
 function parseDate(value: string) {
-  if (!value) return null
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? null : date
+    if (!value) return null;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
 }
 
 function toIso(value: string) {
-  const date = parseDate(value)
-  return date ? date.toISOString() : undefined
+    const date = parseDate(value);
+    return date ? date.toISOString() : undefined;
 }
 
 const telemetryFilterParams = computed<TelemetryFilterParams>(() => {
-  const params: TelemetryFilterParams = {}
+    const params: TelemetryFilterParams = {};
 
-  const bootId = filter.value.bootId.trim()
-  if (bootId) params.boot_id = bootId
+    const bootId = filter.value.bootId.trim();
+    if (bootId) params.boot_id = bootId;
 
-  const seqFrom = parseSeq(filter.value.seqFrom)
-  if (seqFrom !== null) params.seq_from = seqFrom
+    const seqFrom = parseSeq(filter.value.seqFrom);
+    if (seqFrom !== null) params.seq_from = seqFrom;
 
-  const seqTo = parseSeq(filter.value.seqTo)
-  if (seqTo !== null) params.seq_to = seqTo
+    const seqTo = parseSeq(filter.value.seqTo);
+    if (seqTo !== null) params.seq_to = seqTo;
 
-  const receivedFrom = toIso(filter.value.receivedFrom)
-  if (receivedFrom) params.received_from = receivedFrom
+    const receivedFrom = toIso(filter.value.receivedFrom);
+    if (receivedFrom) params.received_from = receivedFrom;
 
-  const receivedTo = toIso(filter.value.receivedTo)
-  if (receivedTo) params.received_to = receivedTo
+    const receivedTo = toIso(filter.value.receivedTo);
+    if (receivedTo) params.received_to = receivedTo;
 
-  return params
-})
+    return params;
+});
 
 function validateFilters() {
-  const seqFrom = parseSeq(filter.value.seqFrom)
-  const seqTo = parseSeq(filter.value.seqTo)
+    const seqFrom = parseSeq(filter.value.seqFrom);
+    const seqTo = parseSeq(filter.value.seqTo);
 
-  if (seqFrom === null && filter.value.seqFrom.trim()) {
-    filterError.value = 'Seq From must be a non-negative integer'
-    return false
-  }
+    if (seqFrom === null && filter.value.seqFrom.trim()) {
+        filterError.value = "Seq From must be a non-negative integer";
+        return false;
+    }
 
-  if (seqTo === null && filter.value.seqTo.trim()) {
-    filterError.value = 'Seq To must be a non-negative integer'
-    return false
-  }
+    if (seqTo === null && filter.value.seqTo.trim()) {
+        filterError.value = "Seq To must be a non-negative integer";
+        return false;
+    }
 
-  if (seqFrom !== null && seqTo !== null && seqTo < seqFrom) {
-    filterError.value = 'Seq To must be greater than or equal to Seq From'
-    return false
-  }
+    if (seqFrom !== null && seqTo !== null && seqTo < seqFrom) {
+        filterError.value = "Seq To must be greater than or equal to Seq From";
+        return false;
+    }
 
-  const receivedFrom = parseDate(filter.value.receivedFrom)
-  const receivedTo = parseDate(filter.value.receivedTo)
-  if (receivedFrom && receivedTo && receivedTo < receivedFrom) {
-    filterError.value = 'Received To must not be earlier than Received From'
-    return false
-  }
+    const receivedFrom = parseDate(filter.value.receivedFrom);
+    const receivedTo = parseDate(filter.value.receivedTo);
+    if (receivedFrom && receivedTo && receivedTo < receivedFrom) {
+        filterError.value = "Received To must not be earlier than Received From";
+        return false;
+    }
 
-  filterError.value = ''
-  return true
+    filterError.value = "";
+    return true;
 }
 
 const activeSensor = computed(() => {
-  return sensorList.find((sensor) => sensor.key === selectedSensor.value)!
-})
+    return sensorList.find((sensor) => sensor.key === selectedSensor.value) ?? sensorList[0];
+});
 
-const { status: socketStatus, latest } = useTelemetrySocket(deviceId)
+const { status: socketStatus, latest } = useTelemetrySocket(deviceId);
 
-const liveReading = computed(() =>
-  socketStatus.value === 'live' ? latest.value : null,
-)
+const liveReading = computed(() => (socketStatus.value === "live" ? latest.value : null));
 
-const latestReading = ref<Telemetry | null>(null)
-let latestReadingRequestId = 0
+const latestReading = ref<Telemetry | null>(null);
+let latestReadingRequestId = 0;
 
-const history = ref<Telemetry[]>([])
-const historyTotal = ref(0)
-const historyLoading = ref(false)
-const historyError = ref('')
-let historyRequestId = 0
+const history = ref<Telemetry[]>([]);
+const historyTotal = ref(0);
+const historyLoading = ref(false);
+const historyError = ref("");
+let historyRequestId = 0;
 
-const tableRows = ref<Telemetry[]>([])
-const tableTotal = ref(0)
-const tablePage = ref(1)
-const tablePageSize = ref(20)
-const tableLoading = ref(false)
-const tableError = ref('')
-let tableRequestId = 0
+const tableRows = ref<Telemetry[]>([]);
+const tableTotal = ref(0);
+const tablePage = ref(1);
+const tablePageSize = ref(20);
+const tableLoading = ref(false);
+const tableError = ref("");
+let tableRequestId = 0;
 
-const exportLoading = ref(false)
-const exportProgress = ref('')
-const exportError = ref('')
+const exportLoading = ref(false);
+const exportProgress = ref("");
+const exportError = ref("");
 
 const tableTotalPages = computed(() =>
-  Math.max(1, Math.ceil(tableTotal.value / tablePageSize.value)),
-)
+    Math.max(1, Math.ceil(tableTotal.value / tablePageSize.value))
+);
 
 function isCurrentHistory(id: string, requestId: number) {
-  return id === deviceId.value && requestId === historyRequestId
+    return id === deviceId.value && requestId === historyRequestId;
 }
 
 function isCurrentTable(id: string, requestId: number) {
-  return id === deviceId.value && requestId === tableRequestId
+    return id === deviceId.value && requestId === tableRequestId;
 }
 
 function compareRows(a: Telemetry, b: Telemetry) {
-  const byTime = new Date(a.received_at).getTime() - new Date(b.received_at).getTime()
-  return byTime !== 0 ? byTime : a.seq - b.seq
+    const byTime = new Date(a.received_at).getTime() - new Date(b.received_at).getTime();
+    return byTime !== 0 ? byTime : a.seq - b.seq;
 }
 
-const sortedHistory = computed(() => [...history.value].sort(compareRows))
+const sortedHistory = computed(() => [...history.value].sort(compareRows));
 
 async function loadLatestReading() {
-  const id = deviceId.value
-  const requestId = ++latestReadingRequestId
+    const id = deviceId.value;
+    const requestId = ++latestReadingRequestId;
 
-  try {
-    const response = await listTelemetry(id, { page: 1, limit: 1 })
-    if (id !== deviceId.value || requestId !== latestReadingRequestId) return
+    try {
+        const response = await listTelemetry(id, { page: 1, limit: 1 });
+        if (id !== deviceId.value || requestId !== latestReadingRequestId) return;
 
-    latestReading.value = response.telemetry[0] ?? null
-  } catch {
-    if (id !== deviceId.value || requestId !== latestReadingRequestId) return
-    latestReading.value = null
-  }
+        latestReading.value = response.telemetry[0] ?? null;
+    } catch {
+        if (id !== deviceId.value || requestId !== latestReadingRequestId) return;
+        latestReading.value = null;
+    }
 }
 
 // Ordering is undocumented; infer it from page 1 before choosing which pages hold the newest rows.
 async function loadHistory() {
-  const id = deviceId.value
-  const params = { ...telemetryFilterParams.value }
-  const limit = chartPoints.value
-  const requestId = ++historyRequestId
+    const id = deviceId.value;
+    const params = { ...telemetryFilterParams.value };
+    const limit = chartPoints.value;
+    const requestId = ++historyRequestId;
 
-  historyLoading.value = true
-  historyError.value = ''
+    historyLoading.value = true;
+    historyError.value = "";
 
-  try {
-    const first = await listTelemetry(id, { page: 1, limit, ...params })
-    if (!isCurrentHistory(id, requestId)) return
+    try {
+        const first = await listTelemetry(id, { page: 1, limit, ...params });
+        if (!isCurrentHistory(id, requestId)) return;
 
-    historyTotal.value = first.total_count
-    let rows = first.telemetry
+        historyTotal.value = first.total_count;
+        let rows = first.telemetry;
 
-    if (
-      first.total_count > limit &&
-      rows.length > 1 &&
-      compareRows(rows[0], rows[rows.length - 1]) < 0
-    ) {
-      const lastPage = Math.ceil(first.total_count / limit)
-      const pages = [lastPage]
-      if (rows.length < limit && lastPage > 1) pages.push(lastPage - 1)
+        if (
+            first.total_count > limit &&
+            rows.length > 1 &&
+            compareRows(rows[0], rows[rows.length - 1]) < 0
+        ) {
+            const lastPage = Math.ceil(first.total_count / limit);
+            const pages = [lastPage];
+            if (rows.length < limit && lastPage > 1) pages.push(lastPage - 1);
 
-      const olderPages = await Promise.all(
-        pages.map((page) => listTelemetry(id, { page, limit, ...params })),
-      )
-      if (!isCurrentHistory(id, requestId)) return
-      rows = [...rows, ...olderPages.flatMap((response) => response.telemetry)]
+            const olderPages = await Promise.all(
+                pages.map((page) => listTelemetry(id, { page, limit, ...params }))
+            );
+            if (!isCurrentHistory(id, requestId)) return;
+            rows = [...rows, ...olderPages.flatMap((response) => response.telemetry)];
+        }
+
+        const deduped = new Map<string, Telemetry>();
+        for (const row of rows) deduped.set(`${row.boot_id}:${row.seq}`, row);
+
+        history.value = [...deduped.values()].sort(compareRows).slice(-limit);
+    } catch (err) {
+        if (!isCurrentHistory(id, requestId)) return;
+        history.value = [];
+        historyTotal.value = 0;
+        historyError.value = getApiError(err);
+    } finally {
+        if (isCurrentHistory(id, requestId)) historyLoading.value = false;
     }
-
-    const deduped = new Map<string, Telemetry>()
-    for (const row of rows) deduped.set(`${row.boot_id}:${row.seq}`, row)
-
-    history.value = [...deduped.values()].sort(compareRows).slice(-limit)
-  } catch (err) {
-    if (!isCurrentHistory(id, requestId)) return
-    history.value = []
-    historyTotal.value = 0
-    historyError.value = getApiError(err)
-  } finally {
-    if (isCurrentHistory(id, requestId)) historyLoading.value = false
-  }
 }
 
 async function loadTable() {
-  const id = deviceId.value
-  const requestId = ++tableRequestId
-  const page = tablePage.value
-  const limit = tablePageSize.value
+    const id = deviceId.value;
+    const requestId = ++tableRequestId;
+    const page = tablePage.value;
+    const limit = tablePageSize.value;
 
-  tableLoading.value = true
-  tableError.value = ''
+    tableLoading.value = true;
+    tableError.value = "";
 
-  try {
-    const response = await listTelemetry(id, {
-      page,
-      limit,
-      ...telemetryFilterParams.value,
-    })
-    if (!isCurrentTable(id, requestId)) return
+    try {
+        const response = await listTelemetry(id, {
+            page,
+            limit,
+            ...telemetryFilterParams.value,
+        });
+        if (!isCurrentTable(id, requestId)) return;
 
-    tableRows.value = response.telemetry
-    tableTotal.value = response.total_count
-  } catch (err) {
-    if (!isCurrentTable(id, requestId)) return
-    tableRows.value = []
-    tableTotal.value = 0
-    tableError.value = getApiError(err)
-  } finally {
-    if (isCurrentTable(id, requestId)) tableLoading.value = false
-  }
+        tableRows.value = response.telemetry;
+        tableTotal.value = response.total_count;
+    } catch (err) {
+        if (!isCurrentTable(id, requestId)) return;
+        tableRows.value = [];
+        tableTotal.value = 0;
+        tableError.value = getApiError(err);
+    } finally {
+        if (isCurrentTable(id, requestId)) tableLoading.value = false;
+    }
 }
 
 function refreshAll() {
-  tablePage.value = 1
-  history.value = []
-  historyTotal.value = 0
-  historyError.value = ''
-  tableRows.value = []
-  tableTotal.value = 0
-  tableError.value = ''
-  void loadLatestReading()
-  void loadHistory()
-  void loadTable()
+    tablePage.value = 1;
+    history.value = [];
+    historyTotal.value = 0;
+    historyError.value = "";
+    tableRows.value = [];
+    tableTotal.value = 0;
+    tableError.value = "";
+    void loadLatestReading();
+    void loadHistory();
+    void loadTable();
 }
 
 function setPreset(range: TimeRange, resetOtherFilters = false) {
-  const now = new Date()
-  filter.value = {
-    ...(resetOtherFilters ? emptyFilter() : filter.value),
-    receivedFrom: toLocalInput(new Date(now.getTime() - RANGE_MS[range])),
-    receivedTo: toLocalInput(now),
-  }
-  activePreset.value = range
-  filterError.value = ''
-  refreshAll()
+    const now = new Date();
+    filter.value = {
+        ...(resetOtherFilters ? emptyFilter() : filter.value),
+        receivedFrom: toLocalInput(new Date(now.getTime() - RANGE_MS[range])),
+        receivedTo: toLocalInput(now),
+    };
+    activePreset.value = range;
+    filterError.value = "";
+    refreshAll();
 }
 
 function applyFilters() {
-  if (!validateFilters()) return
-  refreshAll()
+    if (!validateFilters()) return;
+    refreshAll();
 }
 
 function clearFilters() {
-  filter.value = emptyFilter()
-  activePreset.value = null
-  filterError.value = ''
-  refreshAll()
+    filter.value = emptyFilter();
+    activePreset.value = null;
+    filterError.value = "";
+    refreshAll();
 }
 
 function retryHistory() {
-  void loadHistory()
+    void loadHistory();
 }
 
 function retryTable() {
-  void loadTable()
+    void loadTable();
 }
 
 function changePage(nextPage: number) {
-  if (nextPage < 1 || nextPage > tableTotalPages.value) return
-  tablePage.value = nextPage
-  void loadTable()
+    if (nextPage < 1 || nextPage > tableTotalPages.value) return;
+    tablePage.value = nextPage;
+    void loadTable();
 }
 
 function changePageSize() {
-  tablePage.value = 1
-  void loadTable()
+    tablePage.value = 1;
+    void loadTable();
 }
 
 const currentReadings = computed<Record<SensorKey, number | null>>(() => {
-  const row = liveReading.value ?? latestReading.value
+    const row = liveReading.value ?? latestReading.value;
 
-  return {
-    ambient_temp_c: row?.metrics.ambient_temp_c ?? null,
-    ambient_humidity: row?.metrics.ambient_humidity ?? null,
-    soil_temp_c: row?.metrics.soil_temp_c ?? null,
-    soil_moisture: row?.metrics.soil_moisture ?? null,
-    gas_level: row?.metrics.gas_level ?? null,
-  }
-})
+    return {
+        ambient_temp_c: row?.metrics.ambient_temp_c ?? null,
+        ambient_humidity: row?.metrics.ambient_humidity ?? null,
+        soil_temp_c: row?.metrics.soil_temp_c ?? null,
+        soil_moisture: row?.metrics.soil_moisture ?? null,
+        gas_level: row?.metrics.gas_level ?? null,
+    };
+});
 
 function readingDescription(key: SensorKey) {
-  if (currentReadings.value[key] === null) return 'Waiting for device data'
-  return liveReading.value ? 'Live sensor reading' : 'Latest recorded reading'
+    if (currentReadings.value[key] === null) return "Waiting for device data";
+    return liveReading.value ? "Live sensor reading" : "Latest recorded reading";
 }
 
 function formatClock(value: string) {
-  return new Intl.DateTimeFormat('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(value))
+    return new Intl.DateTimeFormat("en-GB", {
+        hour: "2-digit",
+        minute: "2-digit",
+    }).format(new Date(value));
 }
 
 const chartUsesWeekdays = computed(() => {
-  const rows = sortedHistory.value
-  if (rows.length < 2) return false
+    const rows = sortedHistory.value;
+    if (rows.length < 2) return false;
 
-  const span = new Date(rows[rows.length - 1].received_at).getTime()
-    - new Date(rows[0].received_at).getTime()
-  return span > 48 * 60 * 60 * 1000
-})
+    const span =
+        new Date(rows[rows.length - 1].received_at).getTime() -
+        new Date(rows[0].received_at).getTime();
+    return span > 48 * 60 * 60 * 1000;
+});
 
 function formatChartLabel(value: string) {
-  const clock = formatClock(value)
-  if (!chartUsesWeekdays.value) return clock
+    const clock = formatClock(value);
+    if (!chartUsesWeekdays.value) return clock;
 
-  const weekday = new Intl.DateTimeFormat('en-GB', {
-    weekday: 'short',
-  }).format(new Date(value))
+    const weekday = new Intl.DateTimeFormat("en-GB", {
+        weekday: "short",
+    }).format(new Date(value));
 
-  return `${weekday} ${clock}`
+    return `${weekday} ${clock}`;
 }
 
 const chartLabels = computed(() =>
-  sortedHistory.value.map((row) => formatChartLabel(row.received_at)),
-)
+    sortedHistory.value.map((row) => formatChartLabel(row.received_at))
+);
 
 const chartValues = computed(() =>
-  sortedHistory.value.map((row) => row.metrics[selectedSensor.value] ?? null),
-)
+    sortedHistory.value.map((row) => row.metrics[selectedSensor.value] ?? null)
+);
 
 const historyCaption = computed(() =>
-  historyTotal.value > sortedHistory.value.length
-    ? `Showing latest ${chartPoints.value} of ${historyTotal.value} readings in range`
-    : `Showing all ${sortedHistory.value.length} readings in range`,
-)
+    historyTotal.value > sortedHistory.value.length
+        ? `Showing latest ${chartPoints.value} of ${historyTotal.value} readings in range`
+        : `Showing all ${sortedHistory.value.length} readings in range`
+);
 
 function formatReceivedAt(value: string) {
-  return new Intl.DateTimeFormat('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(value))
+    return new Intl.DateTimeFormat("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+    }).format(new Date(value));
 }
 
 function formatMetric(value: number | null | undefined) {
-  return value == null ? '–' : value
+    return value == null ? "–" : value;
 }
 
 function csvField(value: string | number | null | undefined) {
-  if (value == null) return ''
-  const text = String(value)
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+    if (value == null) return "";
+    const text = String(value);
+    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 function csvTimestamp(date: Date) {
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
+    const pad = (value: number) => String(value).padStart(2, "0");
+    return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
 }
 
 function buildCsv(rows: Telemetry[]) {
-  const lines = [CSV_HEADERS.join(',')]
-  for (const row of rows) {
-    lines.push([
-      row.received_at,
-      row.boot_id,
-      row.seq,
-      row.metrics.ambient_temp_c,
-      row.metrics.ambient_humidity,
-      row.metrics.soil_temp_c,
-      row.metrics.soil_moisture,
-      row.metrics.gas_level,
-    ].map(csvField).join(','))
-  }
-  return `${lines.join('\r\n')}\r\n`
+    const lines = [CSV_HEADERS.join(",")];
+    for (const row of rows) {
+        lines.push(
+            [
+                row.received_at,
+                row.boot_id,
+                row.seq,
+                row.metrics.ambient_temp_c,
+                row.metrics.ambient_humidity,
+                row.metrics.soil_temp_c,
+                row.metrics.soil_moisture,
+                row.metrics.gas_level,
+            ]
+                .map(csvField)
+                .join(",")
+        );
+    }
+    return `${lines.join("\r\n")}\r\n`;
 }
 
 async function exportCsv() {
-  if (exportLoading.value || tableTotal.value === 0) return
+    if (exportLoading.value || tableTotal.value === 0) return;
 
-  const id = deviceId.value
-  const params = { ...telemetryFilterParams.value }
-  const rows: Telemetry[] = []
-  let total = tableTotal.value
-  let maxPages = Math.ceil(total / LIMIT)
+    const id = deviceId.value;
+    const params = { ...telemetryFilterParams.value };
+    const rows: Telemetry[] = [];
+    let total = tableTotal.value;
+    let maxPages = Math.ceil(total / LIMIT);
 
-  exportLoading.value = true
-  exportError.value = ''
-  exportProgress.value = `Exporting 0/${total.toLocaleString()}...`
+    exportLoading.value = true;
+    exportError.value = "";
+    exportProgress.value = `Exporting 0/${total.toLocaleString()}...`;
 
-  try {
-    for (let page = 1; page <= maxPages; page++) {
-      const response = await listTelemetry(id, { page, limit: LIMIT, ...params })
-      if (id !== deviceId.value) return
+    try {
+        for (let page = 1; page <= maxPages; page++) {
+            const response = await listTelemetry(id, { page, limit: LIMIT, ...params });
+            if (id !== deviceId.value) return;
 
-      total = Math.max(total, response.total_count)
-      maxPages = Math.ceil(total / LIMIT)
-      if (response.telemetry.length === 0) break
+            total = Math.max(total, response.total_count);
+            maxPages = Math.ceil(total / LIMIT);
+            if (response.telemetry.length === 0) break;
 
-      rows.push(...response.telemetry)
-      exportProgress.value = `Exporting ${rows.length.toLocaleString()}/${total.toLocaleString()}...`
+            rows.push(...response.telemetry);
+            exportProgress.value = `Exporting ${rows.length.toLocaleString()}/${total.toLocaleString()}...`;
 
-      if (rows.length >= total) break
+            if (rows.length >= total) break;
+        }
+
+        const blob = new Blob([buildCsv(rows)], { type: "text/csv" });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = `telemetry-${csvTimestamp(new Date())}.csv`;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        URL.revokeObjectURL(url);
+    } catch (err) {
+        exportError.value = getApiError(err);
+    } finally {
+        exportLoading.value = false;
+        exportProgress.value = "";
     }
-
-    const blob = new Blob([buildCsv(rows)], { type: 'text/csv' })
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `telemetry-${csvTimestamp(new Date())}.csv`
-    document.body.appendChild(anchor)
-    anchor.click()
-    anchor.remove()
-    URL.revokeObjectURL(url)
-  } catch (err) {
-    exportError.value = getApiError(err)
-  } finally {
-    exportLoading.value = false
-    exportProgress.value = ''
-  }
 }
 
 onMounted(() => {
-  setPreset('1h')
-})
+    setPreset("1h");
+});
 
 watch(deviceId, () => {
-  latestReading.value = null
-  setPreset('1h', true)
-})
+    latestReading.value = null;
+    setPreset("1h", true);
+});
 
 watch(socketStatus, (status) => {
-  if (status === 'reconnecting' || status === 'failed') void loadLatestReading()
-})
+    if (status === "reconnecting" || status === "failed") void loadLatestReading();
+});
 
 watch(chartPoints, () => {
-  historyRequestId++
-  void loadHistory()
-})
+    historyRequestId++;
+    void loadHistory();
+});
 </script>
 
 <template>

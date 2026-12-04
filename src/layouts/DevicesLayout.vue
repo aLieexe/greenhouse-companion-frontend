@@ -1,33 +1,33 @@
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { RouterLink, RouterView, useRouter } from 'vue-router'
-import { Leaf, LogOut } from 'lucide-vue-next'
+import { Leaf, LogOut } from "lucide-vue-next";
+import { computed, ref } from "vue";
+import { RouterLink, RouterView, useRouter } from "vue-router";
 
-import { useAuthStore } from '../stores/auth'
+import { useAuthStore } from "../stores/auth";
 
-const router = useRouter()
-const auth = useAuthStore()
+const router = useRouter();
+const auth = useAuthStore();
 
-const signingOut = ref(false)
+const signingOut = ref(false);
 
 const initials = computed(() =>
-  auth.user?.username ? auth.user.username.slice(0, 2).toUpperCase() : 'GC',
-)
+    auth.user?.username ? auth.user.username.slice(0, 2).toUpperCase() : "GC"
+);
 
 async function handleSignOut() {
-  if (signingOut.value) {
-    return
-  }
+    if (signingOut.value) {
+        return;
+    }
 
-  signingOut.value = true
+    signingOut.value = true;
 
-  try {
-    await auth.logout()
-  } finally {
-    signingOut.value = false
-    await router.push('/login')
-  }
+    try {
+        await auth.logout();
+    } finally {
+        signingOut.value = false;
+        await router.push("/login");
+    }
 }
 </script>
 

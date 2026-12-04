@@ -1,64 +1,64 @@
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { Leaf, Eye, EyeOff, UserRound, LockKeyhole, ArrowRight } from 'lucide-vue-next'
+import { ArrowRight, Eye, EyeOff, Leaf, LockKeyhole, UserRound } from "lucide-vue-next";
+import { onMounted, ref } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 
-import { getApiError } from '../../api/http'
-import { useAuthStore } from '../../stores/auth'
+import { getApiError } from "../../api/http";
+import { useAuthStore } from "../../stores/auth";
 
-const route = useRoute()
-const router = useRouter()
-const auth = useAuthStore()
+const route = useRoute();
+const router = useRouter();
+const auth = useAuthStore();
 
-const username = ref('')
-const password = ref('')
-const showPassword = ref(false)
-const message = ref('')
-const successMessage = ref('')
-const loading = ref(false)
+const username = ref("");
+const password = ref("");
+const showPassword = ref(false);
+const message = ref("");
+const successMessage = ref("");
+const loading = ref(false);
 
 onMounted(() => {
-  if (route.query.registered === '1') {
-    successMessage.value = 'Account created. Sign in to continue.'
-  }
-})
+    if (route.query.registered === "1") {
+        successMessage.value = "Account created. Sign in to continue.";
+    }
+});
 
 async function handleLogin() {
-  if (loading.value) {
-    return
-  }
+    if (loading.value) {
+        return;
+    }
 
-  message.value = ''
-  successMessage.value = ''
+    message.value = "";
+    successMessage.value = "";
 
-  if (username.value.length < 5 || username.value.length > 100) {
-    message.value = 'Username must be between 5 and 100 characters.'
-    return
-  }
+    if (username.value.length < 5 || username.value.length > 100) {
+        message.value = "Username must be between 5 and 100 characters.";
+        return;
+    }
 
-  if (!password.value) {
-    message.value = 'Password is required.'
-    return
-  }
+    if (!password.value) {
+        message.value = "Password is required.";
+        return;
+    }
 
-  loading.value = true
+    loading.value = true;
 
-  try {
-    await auth.login(username.value, password.value)
+    try {
+        await auth.login(username.value, password.value);
 
-    const redirect = route.query.redirect
-    const target =
-      typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')
-        ? redirect
-        : '/devices'
+        const redirect = route.query.redirect;
+        const target =
+            typeof redirect === "string" && redirect.startsWith("/") && !redirect.startsWith("//")
+                ? redirect
+                : "/devices";
 
-    await router.push(target)
-  } catch (err) {
-    message.value = getApiError(err)
-  } finally {
-    loading.value = false
-  }
+        await router.push(target);
+    } catch (err) {
+        message.value = getApiError(err);
+    } finally {
+        loading.value = false;
+    }
 }
 </script>
 

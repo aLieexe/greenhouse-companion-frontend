@@ -1,19 +1,17 @@
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed } from "vue";
+import { useRoute } from "vue-router";
 
-const route = useRoute()
+const route = useRoute();
 
 const pageTitle = computed(() => {
-  return String(route.meta.title ?? 'Dashboard')
-})
+    return String(route.meta.title ?? "Dashboard");
+});
 
 const pageDescription = computed(() => {
-  return String(
-    route.meta.description ?? 'Manage your greenhouse system.'
-  )
-})
+    return String(route.meta.description ?? "Manage your greenhouse system.");
+});
 </script>
 
 <template>

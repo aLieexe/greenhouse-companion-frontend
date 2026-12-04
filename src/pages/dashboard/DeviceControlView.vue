@@ -1,430 +1,425 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch, type Component } from 'vue'
-import { useRoute } from 'vue-router'
+import { Droplets, Fan, Power, RefreshCw, Zap } from "lucide-vue-next";
+import { type Component, computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { useRoute } from "vue-router";
 
-import {
-  Droplets,
-  Fan,
-  Power,
-  RefreshCw,
-  Zap,
-} from 'lucide-vue-next'
-
-import { getActuatorState, getCommand, listCommands, sendCommand } from '../../api/commands'
-import { getApiError } from '../../api/http'
-import { useAuthStore } from '../../stores/auth'
-import { useDevicesStore } from '../../stores/devices'
+import { getActuatorState, getCommand, listCommands, sendCommand } from "../../api/commands";
+import { getApiError } from "../../api/http";
+import { useAuthStore } from "../../stores/auth";
+import { useDevicesStore } from "../../stores/devices";
 import type {
-  ActuatorKey,
-  ActuatorRuntimeState,
-  DeviceCommand,
-  DeviceCommandSummary,
-  SetActuatorCommand,
-} from '../../types/api'
+    ActuatorKey,
+    ActuatorRuntimeState,
+    DeviceCommand,
+    DeviceCommandSummary,
+    SetActuatorCommand,
+} from "../../types/api";
 
-const route = useRoute()
-const authStore = useAuthStore()
-const devicesStore = useDevicesStore()
-const deviceId = computed(() => String(route.params.deviceId ?? ''))
+const route = useRoute();
+const authStore = useAuthStore();
+const devicesStore = useDevicesStore();
+const deviceId = computed(() => String(route.params.deviceId ?? ""));
 
-const actuatorKeys: ActuatorKey[] = ['pump', 'fan-1', 'fan-2']
+const actuatorKeys: ActuatorKey[] = ["pump", "fan-1", "fan-2"];
 
 const actuatorList: {
-  key: ActuatorKey
-  name: string
-  description: string
-  icon: Component
+    key: ActuatorKey;
+    name: string;
+    description: string;
+    icon: Component;
 }[] = [
-  {
-    key: 'pump',
-    name: 'Water Pump',
-    description: 'Water distribution and irrigation system',
-    icon: Droplets,
-  },
-  {
-    key: 'fan-1',
-    name: 'Cooling Fan 1',
-    description: 'Greenhouse ventilation and air circulation',
-    icon: Fan,
-  },
-  {
-    key: 'fan-2',
-    name: 'Cooling Fan 2',
-    description: 'Greenhouse ventilation and air circulation',
-    icon: Fan,
-  },
-]
+    {
+        key: "pump",
+        name: "Water Pump",
+        description: "Water distribution and irrigation system",
+        icon: Droplets,
+    },
+    {
+        key: "fan-1",
+        name: "Cooling Fan 1",
+        description: "Greenhouse ventilation and air circulation",
+        icon: Fan,
+    },
+    {
+        key: "fan-2",
+        name: "Cooling Fan 2",
+        description: "Greenhouse ventilation and air circulation",
+        icon: Fan,
+    },
+];
 
-const actuatorStates = ref<Partial<Record<ActuatorKey, ActuatorRuntimeState>>>({})
+const actuatorStates = ref<Partial<Record<ActuatorKey, ActuatorRuntimeState>>>({});
 const draftDuties = ref<Record<ActuatorKey, number>>({
-  pump: 0,
-  'fan-1': 0,
-  'fan-2': 0,
-})
+    pump: 0,
+    "fan-1": 0,
+    "fan-2": 0,
+});
 const actuatorBusy = ref<Record<ActuatorKey, boolean>>({
-  pump: false,
-  'fan-1': false,
-  'fan-2': false,
-})
+    pump: false,
+    "fan-1": false,
+    "fan-2": false,
+});
 const actuatorErrors = ref<Record<ActuatorKey, string>>({
-  pump: '',
-  'fan-1': '',
-  'fan-2': '',
-})
-const actuatorLoadError = ref('')
+    pump: "",
+    "fan-1": "",
+    "fan-2": "",
+});
+const actuatorLoadError = ref("");
 
-const canControl = computed(
-  () => devicesStore.deviceById(deviceId.value)?.role !== 'viewer',
-)
+const canControl = computed(() => devicesStore.deviceById(deviceId.value)?.role !== "viewer");
 
 watch(actuatorStates, (states) => {
-  for (const key of actuatorKeys) {
-    const duty = states[key]?.duty
-    if (duty !== undefined) draftDuties.value[key] = duty
-  }
-})
+    for (const key of actuatorKeys) {
+        const duty = states[key]?.duty;
+        if (duty !== undefined) draftDuties.value[key] = duty;
+    }
+});
 
-const refetchTimers = new Set<ReturnType<typeof setTimeout>>()
+const refetchTimers = new Set<ReturnType<typeof setTimeout>>();
 
 function clearRefetchTimers() {
-  refetchTimers.forEach((timer) => clearTimeout(timer))
-  refetchTimers.clear()
+    refetchTimers.forEach((timer) => {
+        clearTimeout(timer);
+    });
+    refetchTimers.clear();
 }
 
 async function loadActuatorState() {
-  const id = deviceId.value
+    const id = deviceId.value;
 
-  try {
-    const response = await getActuatorState(id)
-    if (id !== deviceId.value) return
-    actuatorStates.value = response.actuators ?? {}
-    actuatorLoadError.value = ''
-  } catch (err) {
-    if (id !== deviceId.value) return
-    actuatorLoadError.value = getApiError(err)
-  }
+    try {
+        const response = await getActuatorState(id);
+        if (id !== deviceId.value) return;
+        actuatorStates.value = response.actuators ?? {};
+        actuatorLoadError.value = "";
+    } catch (err) {
+        if (id !== deviceId.value) return;
+        actuatorLoadError.value = getApiError(err);
+    }
 }
 
 function scheduleActuatorRefetch(id: string) {
-  for (const delay of [4000, 65000]) {
-    const timer = setTimeout(() => {
-      refetchTimers.delete(timer)
-      if (id === deviceId.value) void loadActuatorState()
-    }, delay)
+    for (const delay of [4000, 65000]) {
+        const timer = setTimeout(() => {
+            refetchTimers.delete(timer);
+            if (id === deviceId.value) void loadActuatorState();
+        }, delay);
 
-    refetchTimers.add(timer)
-  }
+        refetchTimers.add(timer);
+    }
 }
 
 async function issueCommand(
-  key: ActuatorKey,
-  payload: SetActuatorCommand,
-  optimistic?: Partial<ActuatorRuntimeState>,
+    key: ActuatorKey,
+    payload: SetActuatorCommand,
+    optimistic?: Partial<ActuatorRuntimeState>
 ) {
-  const id = deviceId.value
-  const previous = actuatorStates.value[key]
+    const id = deviceId.value;
+    const previous = actuatorStates.value[key];
 
-  actuatorBusy.value[key] = true
-  actuatorErrors.value[key] = ''
+    actuatorBusy.value[key] = true;
+    actuatorErrors.value[key] = "";
 
-  if (previous && optimistic) {
-    actuatorStates.value = {
-      ...actuatorStates.value,
-      [key]: { ...previous, ...optimistic },
+    if (previous && optimistic) {
+        actuatorStates.value = {
+            ...actuatorStates.value,
+            [key]: { ...previous, ...optimistic },
+        };
     }
-  }
 
-  try {
-    await sendCommand(id, payload)
-    if (id === deviceId.value) {
-      scheduleActuatorRefetch(id)
-      void loadCommands(id, 1)
-    }
-  } catch (err) {
-    if (id !== deviceId.value) return
+    try {
+        await sendCommand(id, payload);
+        if (id === deviceId.value) {
+            scheduleActuatorRefetch(id);
+            void loadCommands(id, 1);
+        }
+    } catch (err) {
+        if (id !== deviceId.value) return;
 
-    if (previous) {
-      actuatorStates.value = { ...actuatorStates.value, [key]: previous }
+        if (previous) {
+            actuatorStates.value = { ...actuatorStates.value, [key]: previous };
+        }
+        actuatorErrors.value[key] = getApiError(err);
+    } finally {
+        if (id === deviceId.value) actuatorBusy.value[key] = false;
     }
-    actuatorErrors.value[key] = getApiError(err)
-  } finally {
-    if (id === deviceId.value) actuatorBusy.value[key] = false
-  }
 }
 
 function toggleActuator(key: ActuatorKey) {
-  const state = actuatorStates.value[key]
-  if (!state || state.mode === 'automatic' || actuatorBusy.value[key]) return
+    const state = actuatorStates.value[key];
+    if (!state || state.mode === "automatic" || actuatorBusy.value[key]) return;
 
-  const on = !state.on
+    const on = !state.on;
 
-  void issueCommand(
-    key,
-    {
-      action: 'set_actuator',
-      actuator: key,
-      state: on,
-      duty: state.duty,
-      mode: 'manual',
-    },
-    { on },
-  )
+    void issueCommand(
+        key,
+        {
+            action: "set_actuator",
+            actuator: key,
+            state: on,
+            duty: state.duty,
+            mode: "manual",
+        },
+        { on }
+    );
 }
 
 function setDuty(key: ActuatorKey, duty: number) {
-  const state = actuatorStates.value[key]
-  if (!state || state.mode === 'automatic' || actuatorBusy.value[key]) return
-  if (duty === state.duty) return
+    const state = actuatorStates.value[key];
+    if (!state || state.mode === "automatic" || actuatorBusy.value[key]) return;
+    if (duty === state.duty) return;
 
-  void issueCommand(
-    key,
-    {
-      action: 'set_actuator',
-      actuator: key,
-      state: state.on,
-      duty,
-      mode: 'manual',
-    },
-    { duty },
-  )
+    void issueCommand(
+        key,
+        {
+            action: "set_actuator",
+            actuator: key,
+            state: state.on,
+            duty,
+            mode: "manual",
+        },
+        { duty }
+    );
 }
 
 function takeManual(key: ActuatorKey) {
-  const state = actuatorStates.value[key]
-  if (!state || actuatorBusy.value[key]) return
+    const state = actuatorStates.value[key];
+    if (!state || actuatorBusy.value[key]) return;
 
-  void issueCommand(key, {
-    action: 'set_actuator',
-    actuator: key,
-    state: state.on,
-    duty: state.duty,
-    mode: 'manual',
-  })
+    void issueCommand(key, {
+        action: "set_actuator",
+        actuator: key,
+        state: state.on,
+        duty: state.duty,
+        mode: "manual",
+    });
 }
 
 function powerBadgeLabel(state?: ActuatorRuntimeState) {
-  if (!state) return 'Unknown'
-  return state.on ? 'Active' : 'Inactive'
+    if (!state) return "Unknown";
+    return state.on ? "Active" : "Inactive";
 }
 
 function powerBadgeClass(state?: ActuatorRuntimeState) {
-  return state?.on ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'
+    return state?.on ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500";
 }
 
 function modeBadgeLabel(state?: ActuatorRuntimeState) {
-  if (state?.mode === 'manual') return 'Manual'
-  if (state?.mode === 'automatic') return 'Automatic'
-  return 'Unknown'
+    if (state?.mode === "manual") return "Manual";
+    if (state?.mode === "automatic") return "Automatic";
+    return "Unknown";
 }
 
 function modeBadgeClass(state?: ActuatorRuntimeState) {
-  return state?.mode === 'manual'
-    ? 'bg-emerald-50 text-emerald-700'
-    : state?.mode === 'automatic'
-      ? 'bg-blue-50 text-blue-700'
-      : 'bg-gray-100 text-gray-500'
+    return state?.mode === "manual"
+        ? "bg-emerald-50 text-emerald-700"
+        : state?.mode === "automatic"
+          ? "bg-blue-50 text-blue-700"
+          : "bg-gray-100 text-gray-500";
 }
 
 function controlsDisabled(key: ActuatorKey) {
-  return !canControl.value || actuatorBusy.value[key] || !actuatorStates.value[key]
+    return !canControl.value || actuatorBusy.value[key] || !actuatorStates.value[key];
 }
 
 function powerDisabled(key: ActuatorKey) {
-  return controlsDisabled(key) || actuatorStates.value[key]?.mode === 'automatic'
+    return controlsDisabled(key) || actuatorStates.value[key]?.mode === "automatic";
 }
 
 function applyDisabled(key: ActuatorKey) {
-  const state = actuatorStates.value[key]
-  return powerDisabled(key) || !state || draftDuties.value[key] === state.duty
+    const state = actuatorStates.value[key];
+    return powerDisabled(key) || !state || draftDuties.value[key] === state.duty;
 }
 
 function formatDateTime(value: string) {
-  return new Intl.DateTimeFormat('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(value))
+    return new Intl.DateTimeFormat("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+    }).format(new Date(value));
 }
 
-const commandPageSizes = [10, 20, 50, 100]
-const commands = ref<DeviceCommandSummary[]>([])
-const commandTotal = ref(0)
-const commandPage = ref(1)
-const commandPageSize = ref(20)
-const commandsLoading = ref(false)
-const commandsError = ref('')
-const failedPage = ref(1)
-const totalPages = computed(() => Math.max(1, Math.ceil(commandTotal.value / commandPageSize.value)))
-const hasPrev = computed(() => commandPage.value > 1)
-const hasNext = computed(() => commandPage.value < totalPages.value)
+const commandPageSizes = [10, 20, 50, 100];
+const commands = ref<DeviceCommandSummary[]>([]);
+const commandTotal = ref(0);
+const commandPage = ref(1);
+const commandPageSize = ref(20);
+const commandsLoading = ref(false);
+const commandsError = ref("");
+const failedPage = ref(1);
+const totalPages = computed(() =>
+    Math.max(1, Math.ceil(commandTotal.value / commandPageSize.value))
+);
+const hasPrev = computed(() => commandPage.value > 1);
+const hasNext = computed(() => commandPage.value < totalPages.value);
 
 async function loadCommands(id: string, page: number) {
-  if (id !== deviceId.value) return
+    if (id !== deviceId.value) return;
 
-  commandsLoading.value = true
-  commandsError.value = ''
+    commandsLoading.value = true;
+    commandsError.value = "";
 
-  try {
-    const response = await listCommands(id, { page, limit: commandPageSize.value })
-    if (id !== deviceId.value) return
+    try {
+        const response = await listCommands(id, { page, limit: commandPageSize.value });
+        if (id !== deviceId.value) return;
 
-    commands.value = response.commands
-    commandTotal.value = response.total_count
-    commandPage.value = response.page
-    failedPage.value = page
-  } catch (err) {
-    if (id !== deviceId.value) return
+        commands.value = response.commands;
+        commandTotal.value = response.total_count;
+        commandPage.value = response.page;
+        failedPage.value = page;
+    } catch (err) {
+        if (id !== deviceId.value) return;
 
-    if (page === 1) {
-      commands.value = []
-      commandTotal.value = 0
+        if (page === 1) {
+            commands.value = [];
+            commandTotal.value = 0;
+        }
+        failedPage.value = page;
+        commandsError.value = getApiError(err);
+    } finally {
+        if (id === deviceId.value) commandsLoading.value = false;
     }
-    failedPage.value = page
-    commandsError.value = getApiError(err)
-  } finally {
-    if (id === deviceId.value) commandsLoading.value = false
-  }
 }
 
 function refreshCommands() {
-  void loadCommands(deviceId.value, 1)
+    void loadCommands(deviceId.value, 1);
 }
 
 function retryCommands() {
-  void loadCommands(deviceId.value, failedPage.value)
+    void loadCommands(deviceId.value, failedPage.value);
 }
 
 function goToCommandPage(page: number) {
-  const id = deviceId.value
-  const target = Math.min(Math.max(page, 1), totalPages.value)
-  if (!id || target === commandPage.value || commandsLoading.value) return
-  void loadCommands(id, target)
+    const id = deviceId.value;
+    const target = Math.min(Math.max(page, 1), totalPages.value);
+    if (!id || target === commandPage.value || commandsLoading.value) return;
+    void loadCommands(id, target);
 }
 
 watch(commandPageSize, () => {
-  commandPage.value = 1
-  void loadCommands(deviceId.value, 1)
-})
+    commandPage.value = 1;
+    void loadCommands(deviceId.value, 1);
+});
 
-const expandedIds = ref<string[]>([])
-const detailLoading = ref<Record<string, boolean>>({})
-const detailErrors = ref<Record<string, string>>({})
-const commandDetails = new Map<string, DeviceCommand>()
-const requestedDetails = new Set<string>()
+const expandedIds = ref<string[]>([]);
+const detailLoading = ref<Record<string, boolean>>({});
+const detailErrors = ref<Record<string, string>>({});
+const commandDetails = new Map<string, DeviceCommand>();
+const requestedDetails = new Set<string>();
 
 function detailFor(id: string) {
-  return commandDetails.get(id)
+    return commandDetails.get(id);
 }
 
 async function loadCommandDetail(id: string) {
-  const idAtStart = deviceId.value
-  detailLoading.value[id] = true
-  detailErrors.value[id] = ''
-  requestedDetails.add(id)
+    const idAtStart = deviceId.value;
+    detailLoading.value[id] = true;
+    detailErrors.value[id] = "";
+    requestedDetails.add(id);
 
-  try {
-    const data = await getCommand(idAtStart, id)
-    if (idAtStart !== deviceId.value) return
-    commandDetails.set(id, data)
-  } catch (err) {
-    if (idAtStart !== deviceId.value) return
-    detailErrors.value[id] = getApiError(err)
-  } finally {
-    if (idAtStart === deviceId.value) detailLoading.value[id] = false
-  }
+    try {
+        const data = await getCommand(idAtStart, id);
+        if (idAtStart !== deviceId.value) return;
+        commandDetails.set(id, data);
+    } catch (err) {
+        if (idAtStart !== deviceId.value) return;
+        detailErrors.value[id] = getApiError(err);
+    } finally {
+        if (idAtStart === deviceId.value) detailLoading.value[id] = false;
+    }
 }
 
 function toggleCommand(id: string) {
-  if (expandedIds.value.includes(id)) {
-    expandedIds.value = expandedIds.value.filter((item) => item !== id)
-    return
-  }
+    if (expandedIds.value.includes(id)) {
+        expandedIds.value = expandedIds.value.filter((item) => item !== id);
+        return;
+    }
 
-  expandedIds.value = [...expandedIds.value, id]
-  if (!commandDetails.has(id) && !requestedDetails.has(id)) void loadCommandDetail(id)
+    expandedIds.value = [...expandedIds.value, id];
+    if (!commandDetails.has(id) && !requestedDetails.has(id)) void loadCommandDetail(id);
 }
 
 function actionLabel(action: string) {
-  if (action === 'set_actuator') return 'Set Actuator'
-  if (action === 'reboot') return 'Reboot'
-  return action
+    if (action === "set_actuator") return "Set Actuator";
+    if (action === "reboot") return "Reboot";
+    return action;
 }
 
 function statusLabel(status: string) {
-  if (!status) return 'Unknown'
-  return status.charAt(0).toUpperCase() + status.slice(1)
+    if (!status) return "Unknown";
+    return status.charAt(0).toUpperCase() + status.slice(1);
 }
 
 function statusBadgeClass(status: string) {
-  if (status === 'pending') return 'bg-gray-100 text-gray-600'
-  if (status === 'accepted') return 'bg-amber-50 text-amber-700'
-  if (status === 'completed') return 'bg-emerald-50 text-emerald-700'
-  if (status === 'failed' || status === 'rejected') return 'bg-rose-50 text-rose-700'
-  return 'bg-gray-100 text-gray-600'
+    if (status === "pending") return "bg-gray-100 text-gray-600";
+    if (status === "accepted") return "bg-amber-50 text-amber-700";
+    if (status === "completed") return "bg-emerald-50 text-emerald-700";
+    if (status === "failed" || status === "rejected") return "bg-rose-50 text-rose-700";
+    return "bg-gray-100 text-gray-600";
 }
 
 function payloadText(id: string, key: string) {
-  const value = commandDetails.get(id)?.payload[key]
-  if (value === undefined || value === null) return '-'
-  if (key === 'state') return value ? 'On' : 'Off'
-  if (key === 'duty') return typeof value === 'number' ? `${value}%` : String(value)
-  return String(value)
+    const value = commandDetails.get(id)?.payload[key];
+    if (value === undefined || value === null) return "-";
+    if (key === "state") return value ? "On" : "Off";
+    if (key === "duty") return typeof value === "number" ? `${value}%` : String(value);
+    return String(value);
 }
 
 function detailAck(id: string) {
-  return commandDetails.get(id)?.ack_result
+    return commandDetails.get(id)?.ack_result;
 }
 
 function detailAckedAt(id: string) {
-  const value = commandDetails.get(id)?.acked_at
-  return value ? formatDateTime(value) : '-'
+    const value = commandDetails.get(id)?.acked_at;
+    return value ? formatDateTime(value) : "-";
 }
 
 function detailStatus(id: string) {
-  return commandDetails.get(id)?.status ?? ''
+    return commandDetails.get(id)?.status ?? "";
 }
 
 function triggeredByDisplay(command: DeviceCommandSummary | DeviceCommand) {
-  if (command.triggered_by === authStore.user?.id) return { label: 'You', isId: false }
-  const name = command.triggered_by_name
-  if (typeof name === 'string' && name.trim() !== '') return { label: name, isId: false }
-  return { label: command.triggered_by, isId: true }
+    if (command.triggered_by === authStore.user?.id) return { label: "You", isId: false };
+    const name = command.triggered_by_name;
+    if (typeof name === "string" && name.trim() !== "") return { label: name, isId: false };
+    return { label: command.triggered_by, isId: true };
 }
 
 onMounted(() => {
-  void loadActuatorState()
-  void loadCommands(deviceId.value, 1)
-})
+    void loadActuatorState();
+    void loadCommands(deviceId.value, 1);
+});
 
 watch(deviceId, (id) => {
-  clearRefetchTimers()
-  actuatorStates.value = {}
-  actuatorLoadError.value = ''
+    clearRefetchTimers();
+    actuatorStates.value = {};
+    actuatorLoadError.value = "";
 
-  for (const key of actuatorKeys) {
-    draftDuties.value[key] = 0
-    actuatorBusy.value[key] = false
-    actuatorErrors.value[key] = ''
-  }
+    for (const key of actuatorKeys) {
+        draftDuties.value[key] = 0;
+        actuatorBusy.value[key] = false;
+        actuatorErrors.value[key] = "";
+    }
 
-  commands.value = []
-  commandTotal.value = 0
-  commandPage.value = 1
-  commandsError.value = ''
-  commandsLoading.value = false
-  expandedIds.value = []
-  detailLoading.value = {}
-  detailErrors.value = {}
-  commandDetails.clear()
-  requestedDetails.clear()
+    commands.value = [];
+    commandTotal.value = 0;
+    commandPage.value = 1;
+    commandsError.value = "";
+    commandsLoading.value = false;
+    expandedIds.value = [];
+    detailLoading.value = {};
+    detailErrors.value = {};
+    commandDetails.clear();
+    requestedDetails.clear();
 
-  void loadActuatorState()
-  void loadCommands(id, 1)
-})
+    void loadActuatorState();
+    void loadCommands(id, 1);
+});
 
-onUnmounted(clearRefetchTimers)
+onUnmounted(clearRefetchTimers);
 </script>
 
 <template>

@@ -1,234 +1,223 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
 import {
-  AlertCircle,
-  ChevronLeft,
-  ChevronRight,
-  Clock3,
-  Filter,
-  RefreshCw,
-  Search,
-} from 'lucide-vue-next'
+    AlertCircle,
+    ChevronLeft,
+    ChevronRight,
+    Clock3,
+    Filter,
+    RefreshCw,
+    Search,
+} from "lucide-vue-next";
+import { computed, onMounted, ref, watch } from "vue";
+import { useRoute } from "vue-router";
 
-import { getApiError } from '../../api/http'
-import { listLogs } from '../../api/logs'
-import { useDevicesStore } from '../../stores/devices'
-import type { DeviceLog } from '../../types/api'
+import { getApiError } from "../../api/http";
+import { listLogs } from "../../api/logs";
+import { useDevicesStore } from "../../stores/devices";
+import type { DeviceLog } from "../../types/api";
 
-const route = useRoute()
-const store = useDevicesStore()
-const deviceId = computed(() => String(route.params.deviceId ?? ''))
-const deviceName = computed(
-  () => store.deviceById(deviceId.value)?.name ?? 'Unknown Device',
-)
+const route = useRoute();
+const store = useDevicesStore();
+const deviceId = computed(() => String(route.params.deviceId ?? ""));
+const deviceName = computed(() => store.deviceById(deviceId.value)?.name ?? "Unknown Device");
 
 interface LogFilter {
-  bootId: string
-  severity: string
-  uptime: string
-  code: string
+    bootId: string;
+    severity: string;
+    uptime: string;
+    code: string;
 }
 
 interface LogQuery {
-  boot_id?: string
-  severity?: string
-  uptime_s?: number
-  code?: string
+    boot_id?: string;
+    severity?: string;
+    uptime_s?: number;
+    code?: string;
 }
 
-const PAGE_SIZES = [10, 20, 50, 100]
+const PAGE_SIZES = [10, 20, 50, 100];
 const filterClass =
-  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none transition placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100'
+    "w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none transition placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100";
 
 function emptyFilter(): LogFilter {
-  return { bootId: '', severity: '', uptime: '', code: '' }
+    return { bootId: "", severity: "", uptime: "", code: "" };
 }
 
-const filter = ref<LogFilter>(emptyFilter())
-const filterError = ref('')
+const filter = ref<LogFilter>(emptyFilter());
+const filterError = ref("");
 
-const logs = ref<DeviceLog[]>([])
-const total = ref(0)
-const page = ref(1)
-const pageSize = ref(20)
-const loading = ref(false)
-const error = ref('')
-let requestId = 0
+const logs = ref<DeviceLog[]>([]);
+const total = ref(0);
+const page = ref(1);
+const pageSize = ref(20);
+const loading = ref(false);
+const error = ref("");
+let requestId = 0;
 
-const totalPages = computed(() =>
-  Math.max(1, Math.ceil(total.value / pageSize.value)),
-)
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)));
 
-const firstItem = computed(() =>
-  total.value === 0 ? 0 : (page.value - 1) * pageSize.value + 1,
-)
+const firstItem = computed(() => (total.value === 0 ? 0 : (page.value - 1) * pageSize.value + 1));
 
-const lastItem = computed(() =>
-  Math.min(page.value * pageSize.value, total.value),
-)
+const lastItem = computed(() => Math.min(page.value * pageSize.value, total.value));
 
 function parseUptime(value: string) {
-  if (!value.trim()) return null
-  const parsed = Number(value)
-  return Number.isInteger(parsed) && parsed >= 0 ? parsed : null
+    if (!value.trim()) return null;
+    const parsed = Number(value);
+    return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
 }
 
 function queryFromFilter(): LogQuery | null {
-  const params: LogQuery = {}
+    const params: LogQuery = {};
 
-  const bootId = filter.value.bootId.trim()
-  if (bootId) params.boot_id = bootId
+    const bootId = filter.value.bootId.trim();
+    if (bootId) params.boot_id = bootId;
 
-  const severity = filter.value.severity.trim()
-  if (severity) params.severity = severity
+    const severity = filter.value.severity.trim();
+    if (severity) params.severity = severity;
 
-  const uptime = parseUptime(filter.value.uptime)
-  if (uptime === null && filter.value.uptime.trim()) {
-    filterError.value = 'Uptime must be a non-negative integer'
-    return null
-  }
-  if (uptime !== null) params.uptime_s = uptime
+    const uptime = parseUptime(filter.value.uptime);
+    if (uptime === null && filter.value.uptime.trim()) {
+        filterError.value = "Uptime must be a non-negative integer";
+        return null;
+    }
+    if (uptime !== null) params.uptime_s = uptime;
 
-  const code = filter.value.code.trim()
-  if (code) params.code = code
+    const code = filter.value.code.trim();
+    if (code) params.code = code;
 
-  filterError.value = ''
-  return params
+    filterError.value = "";
+    return params;
 }
 
 function isCurrentRequest(id: string, currentRequest: number) {
-  return id === deviceId.value && currentRequest === requestId
+    return id === deviceId.value && currentRequest === requestId;
 }
 
 async function loadLogs() {
-  const params = queryFromFilter()
-  if (!params) return
+    const params = queryFromFilter();
+    if (!params) return;
 
-  const id = deviceId.value
-  const currentRequest = ++requestId
-  const requestedPage = page.value
-  const limit = pageSize.value
+    const id = deviceId.value;
+    const currentRequest = ++requestId;
+    const requestedPage = page.value;
+    const limit = pageSize.value;
 
-  loading.value = true
-  error.value = ''
+    loading.value = true;
+    error.value = "";
 
-  try {
-    const response = await listLogs(id, {
-      page: requestedPage,
-      limit,
-      ...params,
-    })
-    if (!isCurrentRequest(id, currentRequest)) return
+    try {
+        const response = await listLogs(id, {
+            page: requestedPage,
+            limit,
+            ...params,
+        });
+        if (!isCurrentRequest(id, currentRequest)) return;
 
-    logs.value = response.logs
-    total.value = response.total_count
-  } catch (err) {
-    if (!isCurrentRequest(id, currentRequest)) return
-    logs.value = []
-    total.value = 0
-    error.value = getApiError(err)
-  } finally {
-    if (isCurrentRequest(id, currentRequest)) loading.value = false
-  }
+        logs.value = response.logs;
+        total.value = response.total_count;
+    } catch (err) {
+        if (!isCurrentRequest(id, currentRequest)) return;
+        logs.value = [];
+        total.value = 0;
+        error.value = getApiError(err);
+    } finally {
+        if (isCurrentRequest(id, currentRequest)) loading.value = false;
+    }
 }
 
 function applyFilters() {
-  page.value = 1
-  void loadLogs()
+    page.value = 1;
+    void loadLogs();
 }
 
 function resetFilters() {
-  filter.value = emptyFilter()
-  filterError.value = ''
-  page.value = 1
-  void loadLogs()
+    filter.value = emptyFilter();
+    filterError.value = "";
+    page.value = 1;
+    void loadLogs();
 }
 
 function changePage(nextPage: number) {
-  if (nextPage < 1 || nextPage > totalPages.value || loading.value) return
-  page.value = nextPage
-  void loadLogs()
+    if (nextPage < 1 || nextPage > totalPages.value || loading.value) return;
+    page.value = nextPage;
+    void loadLogs();
 }
 
 function changePageSize() {
-  page.value = 1
-  void loadLogs()
+    page.value = 1;
+    void loadLogs();
 }
 
 function formatDate(value: string) {
-  return new Intl.DateTimeFormat('id-ID', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  }).format(new Date(value))
+    return new Intl.DateTimeFormat("id-ID", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+    }).format(new Date(value));
 }
 
 function formatUptime(seconds: number) {
-  if (seconds === 0) return '0s'
+    if (seconds === 0) return "0s";
 
-  const days = Math.floor(seconds / 86400)
-  const hours = Math.floor((seconds % 86400) / 3600)
-  const minutes = Math.floor((seconds % 3600) / 60)
-  const remainingSeconds = seconds % 60
+    const days = Math.floor(seconds / 86400);
+    const hours = Math.floor((seconds % 86400) / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const remainingSeconds = seconds % 60;
 
-  const parts = []
-  if (days) parts.push(`${days}d`)
-  if (hours) parts.push(`${hours}h`)
-  if (minutes) parts.push(`${minutes}m`)
-  if (remainingSeconds && parts.length < 2) {
-    parts.push(`${remainingSeconds}s`)
-  }
+    const parts = [];
+    if (days) parts.push(`${days}d`);
+    if (hours) parts.push(`${hours}h`);
+    if (minutes) parts.push(`${minutes}m`);
+    if (remainingSeconds && parts.length < 2) {
+        parts.push(`${remainingSeconds}s`);
+    }
 
-  return parts.join(' ') || '0s'
+    return parts.join(" ") || "0s";
 }
 
 const severityStyles: Record<string, string> = {
-  info: 'bg-blue-50 text-blue-700 ring-blue-200',
-  information: 'bg-blue-50 text-blue-700 ring-blue-200',
-  warn: 'bg-amber-50 text-amber-700 ring-amber-200',
-  warning: 'bg-amber-50 text-amber-700 ring-amber-200',
-  error: 'bg-red-50 text-red-700 ring-red-200',
-  err: 'bg-red-50 text-red-700 ring-red-200',
-}
+    info: "bg-blue-50 text-blue-700 ring-blue-200",
+    information: "bg-blue-50 text-blue-700 ring-blue-200",
+    warn: "bg-amber-50 text-amber-700 ring-amber-200",
+    warning: "bg-amber-50 text-amber-700 ring-amber-200",
+    error: "bg-red-50 text-red-700 ring-red-200",
+    err: "bg-red-50 text-red-700 ring-red-200",
+};
 
 const severityDots: Record<string, string> = {
-  info: 'bg-blue-500',
-  information: 'bg-blue-500',
-  warn: 'bg-amber-500',
-  warning: 'bg-amber-500',
-  error: 'bg-red-500',
-  err: 'bg-red-500',
-}
+    info: "bg-blue-500",
+    information: "bg-blue-500",
+    warn: "bg-amber-500",
+    warning: "bg-amber-500",
+    error: "bg-red-500",
+    err: "bg-red-500",
+};
 
 function severityClass(severity: string) {
-  return (
-    severityStyles[severity.toLowerCase()] ??
-    'bg-gray-100 text-gray-600 ring-gray-200'
-  )
+    return severityStyles[severity.toLowerCase()] ?? "bg-gray-100 text-gray-600 ring-gray-200";
 }
 
 function severityDotClass(severity: string) {
-  return severityDots[severity.toLowerCase()] ?? 'bg-gray-400'
+    return severityDots[severity.toLowerCase()] ?? "bg-gray-400";
 }
 
 onMounted(() => {
-  void loadLogs()
-})
+    void loadLogs();
+});
 
 watch(deviceId, () => {
-  requestId++
-  logs.value = []
-  total.value = 0
-  error.value = ''
-  loading.value = false
-  page.value = 1
-  void loadLogs()
-})
+    requestId++;
+    logs.value = [];
+    total.value = 0;
+    error.value = "";
+    loading.value = false;
+    page.value = 1;
+    void loadLogs();
+});
 </script>
 
 <template>

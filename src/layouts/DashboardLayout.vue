@@ -1,64 +1,60 @@
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { useRoute, useRouter, RouterLink, RouterView } from 'vue-router'
-
-import { useAuthStore } from '../stores/auth'
-import { useDevicesStore } from '../stores/devices'
-
 import {
-  Activity,
-  ChevronRight,
-  Cpu,
-  LayoutDashboard,
-  Leaf,
-  LogOut,
-  Settings,
-  SlidersHorizontal,
-  Users,
-  ScrollText,
-} from 'lucide-vue-next'
+    Activity,
+    ChevronRight,
+    Cpu,
+    LayoutDashboard,
+    Leaf,
+    LogOut,
+    ScrollText,
+    Settings,
+    SlidersHorizontal,
+    Users,
+} from "lucide-vue-next";
+import { computed, ref } from "vue";
+import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
+import { useAuthStore } from "../stores/auth";
+import { useDevicesStore } from "../stores/devices";
 
-const route = useRoute()
-const router = useRouter()
-const auth = useAuthStore()
+const route = useRoute();
+const router = useRouter();
+const auth = useAuthStore();
 
-const signingOut = ref(false)
+const signingOut = ref(false);
 
 const initials = computed(() =>
-  auth.user?.username ? auth.user.username.slice(0, 2).toUpperCase() : 'GC',
-)
+    auth.user?.username ? auth.user.username.slice(0, 2).toUpperCase() : "GC"
+);
 
 async function handleSignOut() {
-  if (signingOut.value) {
-    return
-  }
+    if (signingOut.value) {
+        return;
+    }
 
-  signingOut.value = true
+    signingOut.value = true;
 
-  try {
-    await auth.logout()
-  } finally {
-    signingOut.value = false
-    await router.push('/login')
-  }
+    try {
+        await auth.logout();
+    } finally {
+        signingOut.value = false;
+        await router.push("/login");
+    }
 }
 
-const devicesStore = useDevicesStore()
+const devicesStore = useDevicesStore();
 
-const deviceId = computed(() => String(route.params.deviceId ?? ''))
-const deviceName = computed(
-  () => devicesStore.deviceById(deviceId.value)?.name ?? 'Greenhouse',
-)
+const deviceId = computed(() => String(route.params.deviceId ?? ""));
+const deviceName = computed(() => devicesStore.deviceById(deviceId.value)?.name ?? "Greenhouse");
 
 const navigation = computed(() => [
-  { name: 'Dashboard', path: `/${deviceId.value}/dashboard`, icon: LayoutDashboard },
-  { name: 'Monitoring', path: `/${deviceId.value}/monitoring`, icon: Activity },
-  { name: 'Device Control', path: `/${deviceId.value}/device-control`, icon: SlidersHorizontal },
-  { name: 'Configuration', path: `/${deviceId.value}/configuration`, icon: Settings },
-  { name: 'Members', path: `/${deviceId.value}/members`, icon: Users },
-  { name: 'Logs & History', path: `/${deviceId.value}/logs`, icon: ScrollText },
-])
+    { name: "Dashboard", path: `/${deviceId.value}/dashboard`, icon: LayoutDashboard },
+    { name: "Monitoring", path: `/${deviceId.value}/monitoring`, icon: Activity },
+    { name: "Device Control", path: `/${deviceId.value}/device-control`, icon: SlidersHorizontal },
+    { name: "Configuration", path: `/${deviceId.value}/configuration`, icon: Settings },
+    { name: "Members", path: `/${deviceId.value}/members`, icon: Users },
+    { name: "Logs & History", path: `/${deviceId.value}/logs`, icon: ScrollText },
+]);
 </script>
 
 <template>
