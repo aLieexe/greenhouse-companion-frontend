@@ -12,7 +12,6 @@ import type {
     ActuatorRuntimeState,
     DeviceCommand,
     DeviceCommandSummary,
-    SetActuatorCommand,
 } from "../../types/api";
 
 const route = useRoute();
@@ -49,11 +48,7 @@ const actuatorList: {
 ];
 
 const actuatorStates = ref<Partial<Record<ActuatorKey, ActuatorRuntimeState>>>({});
-const draftDuties = ref<Record<ActuatorKey, number>>({
-    pump: 0,
-    "fan-1": 0,
-    "fan-2": 0,
-});
+const draftDuties = ref<Partial<Record<ActuatorKey, number>>>({});
 const actuatorBusy = ref<Record<ActuatorKey, boolean>>({
     pump: false,
     "fan-1": false,
@@ -67,13 +62,6 @@ const actuatorErrors = ref<Record<ActuatorKey, string>>({
 const actuatorLoadError = ref("");
 
 const canControl = computed(() => devicesStore.deviceById(deviceId.value)?.role !== "viewer");
-
-watch(actuatorStates, (states) => {
-    for (const key of actuatorKeys) {
-        const duty = states[key]?.duty;
-        if (duty !== undefined) draftDuties.value[key] = duty;
-    }
-});
 
 const refetchTimers = new Set<ReturnType<typeof setTimeout>>();
 
@@ -98,101 +86,51 @@ async function loadActuatorState() {
     }
 }
 
-function scheduleActuatorRefetch(id: string) {
+function scheduleActuatorRefetch(id: string, key: ActuatorKey) {
     for (const delay of [4000, 65000]) {
-        const timer = setTimeout(() => {
+        const timer = setTimeout(async () => {
             refetchTimers.delete(timer);
-            if (id === deviceId.value) void loadActuatorState();
+            if (id !== deviceId.value) return;
+            await loadActuatorState();
+            if (delay === 4000 && id === deviceId.value) actuatorBusy.value[key] = false;
         }, delay);
 
         refetchTimers.add(timer);
     }
 }
 
-async function issueCommand(
-    key: ActuatorKey,
-    payload: SetActuatorCommand,
-    optimistic?: Partial<ActuatorRuntimeState>
-) {
+async function toggleActuator(key: ActuatorKey) {
+    const state = actuatorStates.value[key];
+    if (!state || controlsDisabled(key)) return;
+
     const id = deviceId.value;
-    const previous = actuatorStates.value[key];
+    const on = !state.on;
 
     actuatorBusy.value[key] = true;
     actuatorErrors.value[key] = "";
 
-    if (previous && optimistic) {
-        actuatorStates.value = {
-            ...actuatorStates.value,
-            [key]: { ...previous, ...optimistic },
-        };
-    }
-
     try {
-        await sendCommand(id, payload);
+        await sendCommand(id, {
+            action: "set_actuator",
+            actuator: key,
+            state: on,
+            ...(on ? { duty: startDuty(key) } : {}),
+            mode: "manual",
+        });
         if (id === deviceId.value) {
-            scheduleActuatorRefetch(id);
+            scheduleActuatorRefetch(id, key);
             void loadCommands(id, 1);
         }
     } catch (err) {
         if (id !== deviceId.value) return;
 
-        if (previous) {
-            actuatorStates.value = { ...actuatorStates.value, [key]: previous };
-        }
+        actuatorBusy.value[key] = false;
         actuatorErrors.value[key] = getApiError(err);
-    } finally {
-        if (id === deviceId.value) actuatorBusy.value[key] = false;
     }
 }
 
-function toggleActuator(key: ActuatorKey) {
-    const state = actuatorStates.value[key];
-    if (!state || state.mode === "automatic" || actuatorBusy.value[key]) return;
-
-    const on = !state.on;
-
-    void issueCommand(
-        key,
-        {
-            action: "set_actuator",
-            actuator: key,
-            state: on,
-            duty: state.duty,
-            mode: "manual",
-        },
-        { on }
-    );
-}
-
-function setDuty(key: ActuatorKey, duty: number) {
-    const state = actuatorStates.value[key];
-    if (!state || state.mode === "automatic" || actuatorBusy.value[key]) return;
-    if (duty === state.duty) return;
-
-    void issueCommand(
-        key,
-        {
-            action: "set_actuator",
-            actuator: key,
-            state: state.on,
-            duty,
-            mode: "manual",
-        },
-        { duty }
-    );
-}
-
-function takeManual(key: ActuatorKey) {
-    const state = actuatorStates.value[key];
-    if (!state || actuatorBusy.value[key]) return;
-
-    void issueCommand(key, {
-        action: "set_actuator",
-        actuator: key,
-        state: state.on,
-        duty: state.duty,
-        mode: "manual",
-    });
+function startDuty(key: ActuatorKey) {
+    return draftDuties.value[key] ?? (actuatorStates.value[key]?.duty || 100);
 }
 
 function powerBadgeLabel(state?: ActuatorRuntimeState) {
@@ -220,15 +158,6 @@ function modeBadgeClass(state?: ActuatorRuntimeState) {
 
 function controlsDisabled(key: ActuatorKey) {
     return !canControl.value || actuatorBusy.value[key] || !actuatorStates.value[key];
-}
-
-function powerDisabled(key: ActuatorKey) {
-    return controlsDisabled(key) || actuatorStates.value[key]?.mode === "automatic";
-}
-
-function applyDisabled(key: ActuatorKey) {
-    const state = actuatorStates.value[key];
-    return powerDisabled(key) || !state || draftDuties.value[key] === state.duty;
 }
 
 function formatDateTime(value: string) {
@@ -396,10 +325,10 @@ onMounted(() => {
 watch(deviceId, (id) => {
     clearRefetchTimers();
     actuatorStates.value = {};
+    draftDuties.value = {};
     actuatorLoadError.value = "";
 
     for (const key of actuatorKeys) {
-        draftDuties.value[key] = 0;
         actuatorBusy.value[key] = false;
         actuatorErrors.value[key] = "";
     }
@@ -505,6 +434,45 @@ onUnmounted(clearRefetchTimers);
             {{ actuator.description }}
           </p>
 
+          <!-- Duty Control -->
+          <div class="mt-6 border-t border-gray-100 pt-5">
+            <div class="flex items-center justify-between">
+              <div>
+                <label :for="`start-duty-${actuator.key}`" class="text-sm font-semibold text-gray-800">
+                  Start Duty
+                </label>
+
+                <p class="mt-1 text-xs text-gray-500">
+                  Used the next time the actuator is turned on.
+                </p>
+              </div>
+
+              <span class="text-xl font-bold text-gray-900 tabular-nums">
+                {{ startDuty(actuator.key) }}%
+              </span>
+            </div>
+
+            <input
+              :id="`start-duty-${actuator.key}`"
+              type="range"
+              min="0"
+              max="100"
+              step="5"
+              :value="startDuty(actuator.key)"
+              @input="draftDuties[actuator.key] = Number(($event.target as HTMLInputElement).value)"
+              :disabled="controlsDisabled(actuator.key)"
+              class="mt-5 w-full cursor-pointer accent-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
+            />
+
+            <div class="mt-2 flex justify-between text-xs text-gray-400">
+              <span>0%</span>
+              <span>25%</span>
+              <span>50%</span>
+              <span>75%</span>
+              <span>100%</span>
+            </div>
+          </div>
+
           <!-- Power Control -->
           <div class="mt-6 flex items-center justify-between border-t border-gray-100 pt-5">
             <div>
@@ -524,75 +492,16 @@ onUnmounted(clearRefetchTimers);
             <button
               type="button"
               @click="toggleActuator(actuator.key)"
-              :disabled="powerDisabled(actuator.key)"
+              :disabled="controlsDisabled(actuator.key)"
               class="flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
               :class="actuatorStates[actuator.key]?.on
                 ? 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                 : 'bg-emerald-600 text-white hover:bg-emerald-700'"
             >
               <Power :size="17" />
-              {{ actuatorStates[actuator.key]?.on ? 'Turn Off' : 'Turn On' }}
+              {{ actuatorBusy[actuator.key] ? 'Updating…' : actuatorStates[actuator.key]?.on ? 'Turn Off' : 'Turn On' }}
             </button>
           </div>
-
-          <!-- Duty Control -->
-          <div class="mt-6 border-t border-gray-100 pt-5">
-            <div class="flex items-center justify-between">
-              <div>
-                <p class="text-sm font-semibold text-gray-800">
-                  Duty Level
-                </p>
-
-                <p class="mt-1 text-xs text-gray-500">
-                  Adjust actuator output level
-                </p>
-              </div>
-
-              <span class="text-xl font-bold text-gray-900 tabular-nums">
-                {{ draftDuties[actuator.key] }}%
-              </span>
-            </div>
-
-            <input
-              type="range"
-              min="0"
-              max="100"
-              step="5"
-              :value="draftDuties[actuator.key]"
-              @input="draftDuties[actuator.key] = Number(($event.target as HTMLInputElement).value)"
-              :disabled="powerDisabled(actuator.key)"
-              class="mt-5 w-full cursor-pointer accent-emerald-600 disabled:cursor-not-allowed disabled:opacity-40"
-            />
-
-            <div class="mt-2 flex justify-between text-xs text-gray-400">
-              <span>0%</span>
-              <span>25%</span>
-              <span>50%</span>
-              <span>75%</span>
-              <span>100%</span>
-            </div>
-
-            <div class="mt-3 flex justify-end">
-              <button
-                type="button"
-                @click="setDuty(actuator.key, draftDuties[actuator.key])"
-                :disabled="applyDisabled(actuator.key)"
-                class="rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                Apply Duty
-              </button>
-            </div>
-          </div>
-
-          <button
-            v-if="actuatorStates[actuator.key]?.mode === 'automatic'"
-            type="button"
-            @click="takeManual(actuator.key)"
-            :disabled="!canControl || actuatorBusy[actuator.key]"
-            class="mt-4 w-full rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
-          >
-            Take Manual Control
-          </button>
 
           <p v-if="actuatorErrors[actuator.key]" class="mt-3 text-xs text-rose-600">
             {{ actuatorErrors[actuator.key] }}

@@ -41,15 +41,6 @@ const sensorList = [
         description: "Humidity level of the surrounding air",
     },
     {
-        key: "soil_temp_c",
-        title: "Soil Temperature",
-        label: "Soil Temperature",
-        unit: "°C",
-        icon: Thermometer,
-        color: "#f59e0b",
-        description: "Temperature measured in the soil",
-    },
-    {
         key: "soil_moisture",
         title: "Soil Moisture",
         label: "Soil Moisture",
@@ -114,7 +105,6 @@ const CSV_HEADERS = [
     "seq",
     "ambient_temp_c",
     "ambient_humidity",
-    "soil_temp_c",
     "soil_moisture",
     "gas_level",
 ];
@@ -403,7 +393,6 @@ const currentReadings = computed<Record<SensorKey, number | null>>(() => {
     return {
         ambient_temp_c: row?.metrics.ambient_temp_c ?? null,
         ambient_humidity: row?.metrics.ambient_humidity ?? null,
-        soil_temp_c: row?.metrics.soil_temp_c ?? null,
         soil_moisture: row?.metrics.soil_moisture ?? null,
         gas_level: row?.metrics.gas_level ?? null,
     };
@@ -491,7 +480,6 @@ function buildCsv(rows: Telemetry[]) {
                 row.seq,
                 row.metrics.ambient_temp_c,
                 row.metrics.ambient_humidity,
-                row.metrics.soil_temp_c,
                 row.metrics.soil_moisture,
                 row.metrics.gas_level,
             ]
@@ -591,7 +579,7 @@ watch(chartPoints, () => {
         </p>
       </div>
 
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <button
           v-for="sensor in sensorList"
           :key="sensor.key"
@@ -903,9 +891,6 @@ watch(chartPoints, () => {
                 Ambient Humidity (%)
               </th>
               <th class="whitespace-nowrap px-4 py-3">
-                Soil Temp (°C)
-              </th>
-              <th class="whitespace-nowrap px-4 py-3">
                 Soil Moisture (%)
               </th>
               <th class="whitespace-nowrap px-4 py-3">
@@ -916,7 +901,7 @@ watch(chartPoints, () => {
 
           <tbody class="divide-y divide-gray-100">
             <tr v-if="tableLoading">
-              <td colspan="8" class="px-4 py-12 text-center text-sm text-gray-500">
+              <td colspan="7" class="px-4 py-12 text-center text-sm text-gray-500">
                 <div class="flex items-center justify-center gap-2">
                   <RefreshCw :size="20" class="animate-spin text-emerald-600" />
                   Loading readings...
@@ -925,7 +910,7 @@ watch(chartPoints, () => {
             </tr>
 
             <tr v-else-if="tableError">
-              <td colspan="8" class="px-4 py-12 text-center">
+              <td colspan="7" class="px-4 py-12 text-center">
                 <p class="text-sm text-rose-600">
                   {{ tableError }}
                 </p>
@@ -941,7 +926,7 @@ watch(chartPoints, () => {
             </tr>
 
             <tr v-else-if="tableRows.length === 0">
-              <td colspan="8" class="px-4 py-12 text-center text-sm text-gray-500">
+              <td colspan="7" class="px-4 py-12 text-center text-sm text-gray-500">
                 No readings match the current filters
               </td>
             </tr>
@@ -966,9 +951,6 @@ watch(chartPoints, () => {
                 </td>
                 <td class="whitespace-nowrap px-4 py-3">
                   {{ formatMetric(row.metrics.ambient_humidity) }}
-                </td>
-                <td class="whitespace-nowrap px-4 py-3">
-                  {{ formatMetric(row.metrics.soil_temp_c) }}
                 </td>
                 <td class="whitespace-nowrap px-4 py-3">
                   {{ formatMetric(row.metrics.soil_moisture) }}

@@ -16,9 +16,7 @@ import type {
     ActuatorRuntimeState,
     DeviceDetail,
     DeviceStatus,
-    SetActuatorCommand,
     Telemetry,
-    TelemetryMetrics,
 } from "../../types/api";
 import { formatMacAddress } from "../../utils/format";
 
@@ -125,17 +123,7 @@ async function loadDetail() {
     }
 }
 
-type MetricKey = keyof TelemetryMetrics;
-
-const sensorList: {
-    key: MetricKey;
-    title: string;
-    label: string;
-    unit: string;
-    icon: Component;
-    color: string;
-    description: string;
-}[] = [
+const sensorList = [
     {
         key: "ambient_temp_c",
         title: "Ambient Temperature",
@@ -155,15 +143,6 @@ const sensorList: {
         description: "Humidity level of the surrounding air",
     },
     {
-        key: "soil_temp_c",
-        title: "Soil Temperature",
-        label: "Soil Temperature",
-        unit: "°C",
-        icon: Thermometer,
-        color: "#f59e0b",
-        description: "Temperature measured in the soil",
-    },
-    {
         key: "soil_moisture",
         title: "Soil Moisture",
         label: "Soil Moisture",
@@ -181,7 +160,9 @@ const sensorList: {
         color: "#ef4444",
         description: "Air quality index measured by the gas sensor",
     },
-];
+] as const;
+
+type MetricKey = (typeof sensorList)[number]["key"];
 
 const selectedMetric = ref<MetricKey>("ambient_temp_c");
 const activeSensor = computed(
@@ -222,7 +203,6 @@ const currentReadings = computed<Record<MetricKey, number | null>>(() => {
     return {
         ambient_temp_c: row?.metrics.ambient_temp_c ?? null,
         ambient_humidity: row?.metrics.ambient_humidity ?? null,
-        soil_temp_c: row?.metrics.soil_temp_c ?? null,
         soil_moisture: row?.metrics.soil_moisture ?? null,
         gas_level: row?.metrics.gas_level ?? null,
     };
@@ -345,86 +325,34 @@ function scheduleActuatorRefetch(id: string) {
     }
 }
 
-async function issueCommand(
-    key: ActuatorKey,
-    payload: SetActuatorCommand,
-    optimistic?: Partial<ActuatorRuntimeState>
-) {
+async function toggleActuator(key: ActuatorKey) {
+    const state = actuatorStates.value[key];
+    if (!canControl.value || !state || actuatorBusy.value[key]) return;
+
     const id = deviceId.value;
-    const previous = actuatorStates.value[key];
+    const on = !state.on;
 
     actuatorBusy.value[key] = true;
     actuatorErrors.value[key] = "";
-
-    if (previous && optimistic) {
-        actuatorStates.value = {
-            ...actuatorStates.value,
-            [key]: { ...previous, ...optimistic },
-        };
-    }
+    actuatorStates.value = { ...actuatorStates.value, [key]: { ...state, on } };
 
     try {
-        await sendCommand(id, payload);
+        await sendCommand(id, {
+            action: "set_actuator",
+            actuator: key,
+            state: on,
+            duty: 100,
+            mode: "manual",
+        });
         if (id === deviceId.value) scheduleActuatorRefetch(id);
     } catch (err) {
         if (id !== deviceId.value) return;
 
-        if (previous) {
-            actuatorStates.value = { ...actuatorStates.value, [key]: previous };
-        }
+        actuatorStates.value = { ...actuatorStates.value, [key]: state };
         actuatorErrors.value[key] = getApiError(err);
     } finally {
         if (id === deviceId.value) actuatorBusy.value[key] = false;
     }
-}
-
-function toggleActuator(key: ActuatorKey) {
-    const state = actuatorStates.value[key];
-    if (!state || actuatorBusy.value[key]) return;
-
-    const on = !state.on;
-
-    void issueCommand(
-        key,
-        {
-            action: "set_actuator",
-            actuator: key,
-            state: on,
-            duty: state.duty,
-            mode: "manual",
-        },
-        { on }
-    );
-}
-
-function setDuty(key: ActuatorKey, duty: number) {
-    const state = actuatorStates.value[key];
-    if (!state || actuatorBusy.value[key]) return;
-
-    void issueCommand(
-        key,
-        {
-            action: "set_actuator",
-            actuator: key,
-            state: state.on,
-            duty,
-            mode: "manual",
-        },
-        { duty }
-    );
-}
-
-function takeManual(key: ActuatorKey) {
-    const state = actuatorStates.value[key];
-    if (!state || actuatorBusy.value[key]) return;
-
-    void issueCommand(key, {
-        action: "set_actuator",
-        actuator: key,
-        state: state.on,
-        duty: state.duty,
-        mode: "manual",
-    });
 }
 
 onMounted(() => {
@@ -544,7 +472,7 @@ onUnmounted(clearRefetchTimers);
         </span>
       </div>
 
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <button
           v-for="sensor in sensorList"
           :key="sensor.key"
@@ -629,8 +557,6 @@ onUnmounted(clearRefetchTimers);
             :disabled="!canControl"
             :error="actuatorErrors[actuator.key]"
             @toggle="toggleActuator(actuator.key)"
-            @set-duty="setDuty(actuator.key, $event)"
-            @take-manual="takeManual(actuator.key)"
           />
         </div>
       </div>
