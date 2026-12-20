@@ -103,7 +103,7 @@ const detailFields = computed(() => [
     },
     {
         label: "Role",
-        value: detail.value?.role || "Unknown",
+        value: detail.value?.role || devicesStore.deviceById(deviceId.value)?.role || "Unknown",
         mono: false,
     },
 ]);
